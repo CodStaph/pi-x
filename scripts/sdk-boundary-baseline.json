@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "updatedAt": "2026-12-03",
   "note": "Ratchet for the SDK boundary; see scripts/measure-sdk-boundary.mjs and docs/architecture-improvement-plan.zh-CN.md (stage A5). Metrics may only go down.",
-  "reason": "Raised for stage C2-4 steps 2-3: the session runtime split into lib/session/wrapper.ts (the wrapper class) and lib/session/start.ts (startRpcSession + the subagent controller). Both are new SDK-importing files, but the relocation adds no new coupling — the same SDK imports follow the code, and lib/rpc-manager.ts keeps none of the session construction. Earlier raises still stand: lazy imports and root-level server files are now counted, lib/migrations/index.ts needs getAgentDir.",
+  "reason": "Raised for stage C2-4 step 4: the command switch split into lib/session/commands/{prompt,session,tools,ui,bash}.ts. session.ts and tools.ts import the SDK (SessionManager for fork/clone, SlashCommandInfo/ToolInfo types) because the handlers construct sessions and read SDK types — the same imports the switch used to make in rpc-manager.ts, now in fork-owned modules. No new coupling; the relocation follows the code. Earlier raises still stand: the wrapper and start modules, lazy imports and root-level server files, and lib/migrations/index.ts.",
   "metrics": {
-    "sdkImportFiles": 75,
-    "sdkImportStatements": 94,
+    "sdkImportFiles": 77,
+    "sdkImportStatements": 96,
     "unsafeAssertions": 25
   }
 }

@@ -1,30 +1,59 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { getAgentDir, SessionManager, Theme, type SlashCommandInfo } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { randomUUID } from "crypto";
 import { existsSync, writeFileSync } from "fs";
 import { validateAgentImages } from "../image-attachments";
-import { invalidateModelsCache } from "../models-cache";
-import { createProjectCommandBashOperations } from "../project-command-env";
 import { cacheSessionPath, invalidateSessionListCache, readLatestSessionEntryId } from "../session-reader";
 import { getProjectTrustStatus } from "../project-trust";
 import { hasActiveSessionLivenessProvider } from "../session-liveness";
 import { PRODUCT_NAME } from "../branding";
-import { COMMAND_META, commandTypesWith, type CommandType, type SessionCommand } from "../pi/session-commands";
+import { COMMAND_META, commandTypesWith, type CommandType, type CommandOf, type SessionCommand } from "../pi/session-commands";
 import { toSessionEntries } from "../pi/entries";
 import { IDLE_PHASE, compareBusy, isBusy, notePhaseMismatch, phaseFromFlags, reducePhase, signalFromAgentEvent, type SessionPhase, type SessionSignal } from "./state";
 import { notifyRunningChange } from "./registry";
-import { abortBranchSummary, abortRetry, detectSessionCapabilities, hasBindExtensions, replayStateSystemPrompt, sdkReportsBusy, setFollowUpMode, setSteeringMode, type SessionCapabilities } from "../pi/capabilities";
-import type { AgentSessionLike, ExtensionUiContextLike, NavigateTreeOptions, ToolInfo } from "../pi-types";
+import { detectSessionCapabilities, hasBindExtensions, sdkReportsBusy, type SessionCapabilities } from "../pi/capabilities";
+import type { AgentSessionLike, ExtensionUiContextLike, NavigateTreeOptions } from "../pi-types";
 import type { CacheWarmingInfo, ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, RoutedModelInfo } from "../types";
-import { getUsageCostBreakdown } from "../usage-breakdown";
 import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "../custom-ui-terminal";
 import { readSubagentSessionResources, SUBAGENT_CONTROL_TOOL_NAMES } from "../subagents";
 import { resolveShellTools } from "../powershell-settings";
 import type { McpHost } from "../mcp-host";
-import { mcpPromptPreparation, type McpCommandCandidate } from "../mcp-command";
 import { isNestedToolExecutionEvent } from "../agent-event-wire";
+import type { McpCommandCandidate } from "../mcp-command";
 import { readSessionToolSelection } from "../session-tool-selection";
+import { handlePromptCommand, handleSteerCommand, handleFollowUpCommand } from "./commands/prompt";
+import {
+  handleGetStateCommand,
+  handleSetModelCommand,
+  handleForkCommand,
+  handleForkBranchCommand,
+  handleCloneCommand,
+  handleNavigateTreeCommand,
+  handleAbortBranchSummaryCommand,
+  handleSetThinkingLevelCommand,
+  handleCompactCommand,
+  handleSetSessionNameCommand,
+  handleGetSessionStatsCommand,
+  handleGetLastAssistantTextCommand,
+  handleReloadCommand,
+  handleAbortCompactionCommand,
+  handleAbortCommand,
+  handleAbortRetryCommand,
+  handleAbortBashCommand,
+  handleClearQueueCommand,
+} from "./commands/session";
+import {
+  handleGetToolsCommand,
+  handleGetCommandsCommand,
+  handleSetToolsCommand,
+  handleSetAutoCompactionCommand,
+  handleSetAutoRetryCommand,
+  handleSetSteeringModeCommand,
+  handleSetFollowUpModeCommand,
+} from "./commands/tools";
+import { handleExtensionUiResponseCommand, handleExtensionUiInputCommand } from "./commands/ui";
+import { handleBashCommand } from "./commands/bash";
 
 // ============================================================================
 // Types
@@ -38,7 +67,7 @@ export interface AgentEvent {
 type EventListener = (event: AgentEvent) => void;
 type AgentRunCompleteListener = (sessionId: string) => void;
 
-type PendingUiResponse = {
+export type PendingUiResponse = {
   resolve: (response: ExtensionUiResponse) => void;
   cancel: () => void;
 };
@@ -188,7 +217,7 @@ export const SESSION_SHUTDOWN_DEADLINE_MS = resolveSessionShutdownDeadlineMs();
 const SESSION_REPLACEMENT_COMMAND_TYPES = commandTypesWith("replacesSession");
 // pi writes a session file at the first user message, so a session with no
 // conversation on disk has nothing to copy from yet.
-const UNSAVED_SESSION_FORK_ERROR =
+export const UNSAVED_SESSION_FORK_ERROR =
   "This session has not been saved yet. Send a message before forking it.";
 const COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT = commandTypesWith("allowedDuringReplacement");
 
@@ -210,7 +239,7 @@ export interface RpcSessionStartOptions {
   parentSession?: string;
 }
 
-const CODING_TOOL_NAMES = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
+export const CODING_TOOL_NAMES = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
 export const THINKING_LEVEL_NAMES = new Set<ThinkingLevel>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 // Extensions require a complete Theme, while the web UI applies its own styling.
@@ -244,7 +273,7 @@ const CUSTOM_UI_KEYBINDINGS = new TuiKeybindingsManager(TUI_KEYBINDINGS);
 // Tools that belong to the session, not to a branch of it: the ones that reach other tools,
 // and pi-web's subagent tools, which the built-in subagent setting switches on for the whole
 // session. Navigation keeps them although the target branch was recorded without them.
-const SESSION_TOOL_NAMES = new Set<string>(["codemode", "tool_search", ...SUBAGENT_CONTROL_TOOL_NAMES]);
+export const SESSION_TOOL_NAMES = new Set<string>(["codemode", "tool_search", ...SUBAGENT_CONTROL_TOOL_NAMES]);
 
 /**
  * The active tools for a coding tool selection. The selection replaces only the coding
@@ -285,42 +314,42 @@ export class AgentSessionWrapper {
   // closes on session_shutdown, and splicing an array mid-iteration made the
   // next stream miss that same event.
   private listeners = new Set<EventListener>();
-  private activeToolEvents = new Map<string, AgentEvent>();
-  private pendingUiResponses = new Map<string, PendingUiResponse>();
-  private pendingUiRequests = new Map<string, AgentEvent>();
-  private activeCustomUis = new Map<string, ActiveCustomUi>();
-  private extensionUiAbortController = new AbortController();
-  private extensionStatuses = new Map<string, string>();
+  activeToolEvents = new Map<string, AgentEvent>();
+  pendingUiResponses = new Map<string, PendingUiResponse>();
+  pendingUiRequests = new Map<string, AgentEvent>();
+  activeCustomUis = new Map<string, ActiveCustomUi>();
+  extensionUiAbortController = new AbortController();
+  extensionStatuses = new Map<string, string>();
   private extensionWidgets = new Map<string, ExtensionWidgetItem>();
   private activeExtensionWidgets = new Map<string, ActiveExtensionWidget>();
   private extensionWidgetGenerations = new Map<string, number>();
   private extensionWidgetsResetting = false;
-  private pendingPromptCount = 0;
-  private pendingPromptPreview: { text: string; timestamp: number } | null = null;
-  private activeMutatingCommands = 0;
-  private sessionReplacement: "fork" | "clone" | null = null;
-  private agentRunNeedsCompletion = false;
+  pendingPromptCount = 0;
+  pendingPromptPreview: { text: string; timestamp: number } | null = null;
+  activeMutatingCommands = 0;
+  sessionReplacement: "fork" | "clone" | null = null;
+  agentRunNeedsCompletion = false;
   private promptAdmissionTail: Promise<void> = Promise.resolve();
   private extensionsBound = false;
   private extensionBindingPromise: Promise<void> | null = null;
   private extensionBindingError: unknown = null;
-  private readonly exactSystemPrompt?: () => string;
+  readonly exactSystemPrompt?: () => string;
   private readonly chatOnly: boolean;
   private readonly onAgentRunComplete?: AgentRunCompleteListener;
   private readonly suppressCompletionNotifications: boolean;
-  private readonly mcpHost?: Pick<McpHost, "prepareForPrompt" | "dispose">;
-  private mcpHostDisposed = false;
+  readonly mcpHost?: Pick<McpHost, "prepareForPrompt" | "dispose">;
+  mcpHostDisposed = false;
   // The MCP wait of the prompt being admitted; Stop ends it.
-  private mcpPromptWait: { controller: AbortController; done: Promise<void> } | null = null;
-  private unsubscribe: (() => void) | null = null;
-  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  mcpPromptWait: { controller: AbortController; done: Promise<void> } | null = null;
+  unsubscribe: (() => void) | null = null;
+  idleTimer: ReturnType<typeof setTimeout> | null = null;
   private onDestroyCallback: (() => void) | null = null;
   private shutdownPromise: Promise<void> | null = null;
   private sessionShutdownEmitted = false;
-  private forceShutdownOnIdle = false;
+  forceShutdownOnIdle = false;
   // The armed idle timer is the forced cleanup Stop scheduled.
   private forcedIdleTimerArmed = false;
-  private _alive = true;
+  _alive = true;
   private resolveDisposed: () => void = () => {};
   private readonly disposed = new Promise<void>((resolve) => { this.resolveDisposed = resolve; });
   // Set when shutdown() starts. The SDK session stays usable until destroy(),
@@ -523,7 +552,7 @@ export class AgentSessionWrapper {
    * because `agent_end` deliberately keeps the phase busy until the SDK settles
    * and the flags may already read idle.
    */
-  private advancePhase(signal: SessionSignal): void {
+  advancePhase(signal: SessionSignal): void {
     if (!this._alive) return;
     // Compare against the flags, not against `isRunning()`: in phase mode that
     // would compare the machine with itself and the diagnostic would go quiet.
@@ -562,7 +591,7 @@ export class AgentSessionWrapper {
     }
   }
 
-  private notifyAgentRunCompleteIfIdle(): void {
+  notifyAgentRunCompleteIfIdle(): void {
     if (!this.agentRunNeedsCompletion || this.isRunning()) return;
     this.agentRunNeedsCompletion = false;
     if (this.suppressCompletionNotifications) return;
@@ -596,14 +625,14 @@ export class AgentSessionWrapper {
           uiContext?: ExtensionUiContextLike;
           mode?: "rpc";
           commandContextActions?: ExtensionCommandContextActionsLike;
-          shutdownHandler?: () => void;
+          shutdownHhandler?: () => void;
           onError?: (error: { extensionPath: string; event: string; error: string }) => void;
         }) => Promise<void>;
         await bindExtensions.call(this.inner, {
           uiContext,
           mode: "rpc",
           commandContextActions: this.createExtensionCommandContextActions(),
-          shutdownHandler: () => this.emit({
+          shutdownHhandler: () => this.emit({
             type: "extension_ui_request",
             id: randomUUID(),
             method: "notify",
@@ -630,7 +659,7 @@ export class AgentSessionWrapper {
     return this.extensionBindingPromise;
   }
 
-  private async waitForExtensionsBound(): Promise<void> {
+  async waitForExtensionsBound(): Promise<void> {
     try {
       if (this.extensionBindingPromise) await this.extensionBindingPromise;
     } catch (err) {
@@ -644,7 +673,7 @@ export class AgentSessionWrapper {
   }
 
   /** The session's extension commands as pi looks them up: by invocation name, with the extension's path. */
-  private extensionCommandCandidates(): McpCommandCandidate[] {
+  extensionCommandCandidates(): McpCommandCandidate[] {
     try {
       return this.inner.extensionRunner.getRegisteredCommands().map((command) => ({
         name: command.invocationName,
@@ -656,11 +685,11 @@ export class AgentSessionWrapper {
     }
   }
 
-  private shouldWaitForExtensions(type: CommandType): boolean {
+  shouldWaitForExtensions(type: CommandType): boolean {
     return COMMAND_META[type].waitsForExtensions === true;
   }
 
-  private async withFinalIdleReset<T>(operation: () => Promise<T>): Promise<T> {
+  async withFinalIdleReset<T>(operation: () => Promise<T>): Promise<T> {
     try {
       return await operation();
     } finally {
@@ -683,7 +712,7 @@ export class AgentSessionWrapper {
    * normal session applies its selection again. Chat only declares no tools, and a
    * subagent's tools are fixed by its profile; both keep what pi restored.
    */
-  private async navigateTreeKeepingToolSelection(
+  async navigateTreeKeepingToolSelection(
     targetId: string,
     options: NavigateTreeOptions,
   ): Promise<{ cancelled: boolean; aborted?: boolean }> {
@@ -704,7 +733,7 @@ export class AgentSessionWrapper {
     return { cancelled: false };
   }
 
-  private emit(event: AgentEvent): void {
+  emit(event: AgentEvent): void {
     for (const listener of this.listeners) {
       try {
         listener(event);
@@ -717,7 +746,7 @@ export class AgentSessionWrapper {
     }
   }
 
-  private async acquirePromptAdmission(): Promise<() => void> {
+  async acquirePromptAdmission(): Promise<() => void> {
     const previous = this.promptAdmissionTail;
     let release!: () => void;
     this.promptAdmissionTail = new Promise<void>((resolve) => {
@@ -727,7 +756,7 @@ export class AgentSessionWrapper {
     return release;
   }
 
-  private resetIdleTimer(): void {
+  resetIdleTimer(): void {
     if (!this._alive) {
       if (this.idleTimer) clearTimeout(this.idleTimer);
       return;
@@ -759,7 +788,7 @@ export class AgentSessionWrapper {
     }, timeoutMs);
   }
 
-  private persistBashOnlySession(): void {
+  persistBashOnlySession(): void {
     const manager = this.inner.sessionManager;
     const sessionFile = manager.getSessionFile();
     if (!sessionFile || existsSync(sessionFile)) return;
@@ -805,7 +834,7 @@ export class AgentSessionWrapper {
     return Promise.race([this.disposed.then(() => true), timedOut]).finally(() => clearTimeout(timer));
   }
 
-  private async withSessionReplacement<T>(
+  async withSessionReplacement<T>(
     replacement: "fork" | "clone",
     operation: () => Promise<T>,
   ): Promise<T> {
@@ -820,14 +849,14 @@ export class AgentSessionWrapper {
     }
   }
 
-  private isSessionRunningForReplacement(): boolean {
+  isSessionRunningForReplacement(): boolean {
     return this.inner.isBashRunning
       || this.inner.isStreaming
       || this.inner.isCompacting
       || this.pendingPromptCount > 0;
   }
 
-  private async shutdownAfterSessionReplacement(replacement: "fork" | "clone"): Promise<void> {
+  async shutdownAfterSessionReplacement(replacement: "fork" | "clone"): Promise<void> {
     try {
       await this.shutdown();
     } catch (error) {
@@ -859,545 +888,47 @@ export class AgentSessionWrapper {
         throw new Error("Session is being copied to a new session");
       }
 
-      if (type === "prompt" || type === "steer" || type === "follow_up") {
+      let result: unknown;
+    if (type === "prompt" || type === "steer" || type === "follow_up") {
         const imageError = validateAgentImages(command.images);
         if (imageError) throw new Error(imageError);
       }
 
       switch (type) {
-      case "prompt": {
-        // Serialize only admission. Once the preceding prompt has either
-        // passed or failed preflight, the SDK can atomically decide whether
-        // this submission starts a run or joins its streaming queue.
-        const releaseAdmission = await this.acquirePromptAdmission();
-        try {
-          if (this.inner.isBashRunning) {
-            throw new Error("Cannot send a prompt while a shell command is running");
-          }
-          if (this.extensionUiAbortController.signal.aborted) {
-            this.extensionUiAbortController = new AbortController();
-          }
-          const promptImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-          const streamingBehavior = command.streamingBehavior as "steer" | "followUp" | undefined;
-          let preflightAccepted = false;
-          let preflightSettled = false;
-          let promptSettled = false;
-          let acceptPreflight!: () => void;
-          let rejectPreflight!: (error: unknown) => void;
-          const preflight = new Promise<void>((resolve, reject) => {
-            acceptPreflight = () => {
-              preflightAccepted = true;
-              this.agentRunNeedsCompletion = true;
-              if (preflightSettled) return;
-              preflightSettled = true;
-              resolve();
-            };
-            rejectPreflight = (error) => {
-              if (preflightSettled) return;
-              preflightSettled = true;
-              reject(error);
-            };
-          });
-          const finishPrompt = () => {
-            if (promptSettled) return;
-            promptSettled = true;
-            this.pendingPromptCount = Math.max(0, this.pendingPromptCount - 1);
-            if (this.pendingPromptCount === 0) {
-              this.pendingPromptPreview = null;
-              invalidateSessionListCache();
-              this.advancePhase({ type: "prompt-settled" });
-            }
-            this.resetIdleTimer();
-            // The prompt promise settles AFTER agent_end/agent_settled were
-            // broadcast (the SDK resolves it only once the run is fully idle),
-            // and pendingPromptCount kept isRunning() true until now. Without
-            // this broadcast the last frame on the running-events stream still
-            // contains the session id and the sidebar spinner never stops.
-            notifyRunningChange();
-            this.notifyAgentRunCompleteIfIdle();
-          };
-
-          this.pendingPromptCount += 1;
-          this.advancePhase({ type: "prompt-admitted" });
-          // A submitted prompt belongs in the list before MCP/preflight or the
-          // SDK's first message. Composer warm-up never enters this path.
-          this.pendingPromptPreview ??= {
-            text: typeof command.message === "string" ? command.message : "",
-            timestamp: Date.now(),
-          };
-          invalidateSessionListCache();
-          // Admission already makes isRunning() true; the SDK's agent_start
-          // (and its broadcast) may lag behind preflight by a beat.
-          notifyRunningChange();
-          // A prompt that may start a run first connects the session's MCP servers and
-          // waits for the ones still connecting. The SDK runs before_agent_start before a
-          // run has an abort signal, so Stop is honoured here: it ends the wait, and the
-          // message is rejected unsent, which returns it to the composer. pi runs an
-          // extension command before anything else and starts no run for it: another
-          // extension's command skips this, and the built-in `/mcp`, which acts on the
-          // registered servers, registers them without waiting (`mcpPromptPreparation()`).
-          const mcpPreparation = this.mcpHost && !this.inner.isStreaming
-            ? mcpPromptPreparation(typeof command.message === "string" ? command.message : "", this.extensionCommandCandidates())
-            : "none";
-          if (this.mcpHost && mcpPreparation !== "none") {
-            const controller = new AbortController();
-            const waited = this.mcpHost.prepareForPrompt(controller.signal, { wait: mcpPreparation === "wait" })
-              .catch((error: unknown) => {
-                console.error("[pi-web] MCP servers could not be prepared:", error instanceof Error ? error.message : error);
-              })
-              .then(() => {
-                if (!controller.signal.aborted) return;
-                finishPrompt();
-                throw new Error(MCP_WAIT_STOPPED_MESSAGE);
-              });
-            const wait = { controller, done: waited.then(() => undefined, () => undefined) };
-            this.mcpPromptWait = wait;
-            try {
-              await waited;
-            } finally {
-              if (this.mcpPromptWait === wait) this.mcpPromptWait = null;
-            }
-          }
-          let prompt: Promise<void>;
-          try {
-            prompt = this.inner.prompt(command.message as string, {
-              ...(promptImages?.length ? { images: promptImages } : {}),
-              ...(streamingBehavior ? { streamingBehavior } : {}),
-              source: "rpc",
-              // Match pi's RPC contract: acknowledge only after synchronous prompt
-              // validation and extension preflight have accepted the submission.
-              // Every disposition (handled, queued, started) is an acceptance; a
-              // rejected prompt never calls this and rejects `prompt` instead.
-              preflightResult: () => acceptPreflight(),
-            });
-          } catch (error) {
-            finishPrompt();
-            throw error;
-          }
-
-          void prompt.then(() => {
-            // Compatibility fallback if a future SDK resolves without invoking
-            // the internal callback. This waits for the run, but never acks early.
-            acceptPreflight();
-            finishPrompt();
-            if (!streamingBehavior) this.emit({ type: "prompt_done" });
-          }, (error) => {
-            rejectPreflight(error);
-            finishPrompt();
-            invalidateSessionListCache();
-            // A preflight rejection is returned by the POST itself. Only an
-            // unexpected failure after acceptance needs the asynchronous event.
-            if (preflightAccepted) {
-              this.emit({
-                type: "prompt_error",
-                errorMessage: error instanceof Error ? error.message : String(error),
-              });
-              if (!streamingBehavior) this.emit({ type: "prompt_done" });
-            }
-          }).catch((error) => {
-            console.error(
-              "[pi-web] prompt completion handler failed:",
-              error instanceof Error ? error.message : error,
-            );
-          });
-
-          await preflight;
-          return null;
-        } finally {
-          releaseAdmission();
-        }
+    case "prompt": result = await handlePromptCommand(this, command as CommandOf<"prompt">); break;
+    case "steer": result = await handleSteerCommand(this, command as CommandOf<"steer">); break;
+    case "follow_up": result = await handleFollowUpCommand(this, command as CommandOf<"follow_up">); break;
+    case "get_state": result = await handleGetStateCommand(this, command as CommandOf<"get_state">); break;
+    case "set_model": result = await handleSetModelCommand(this, command as CommandOf<"set_model">); break;
+    case "fork": result = await handleForkCommand(this, command as CommandOf<"fork">); break;
+    case "fork_branch": result = await handleForkBranchCommand(this, command as CommandOf<"fork_branch">); break;
+    case "clone": result = await handleCloneCommand(this, command as CommandOf<"clone">); break;
+    case "navigate_tree": result = await handleNavigateTreeCommand(this, command as CommandOf<"navigate_tree">); break;
+    case "abort_branch_summary": result = await handleAbortBranchSummaryCommand(this, command as CommandOf<"abort_branch_summary">); break;
+    case "set_thinking_level": result = await handleSetThinkingLevelCommand(this, command as CommandOf<"set_thinking_level">); break;
+    case "compact": result = await handleCompactCommand(this, command as CommandOf<"compact">); break;
+    case "set_session_name": result = await handleSetSessionNameCommand(this, command as CommandOf<"set_session_name">); break;
+    case "get_session_stats": result = await handleGetSessionStatsCommand(this, command as CommandOf<"get_session_stats">); break;
+    case "get_last_assistant_text": result = await handleGetLastAssistantTextCommand(this, command as CommandOf<"get_last_assistant_text">); break;
+    case "reload": result = await handleReloadCommand(this, command as CommandOf<"reload">); break;
+    case "abort_compaction": result = await handleAbortCompactionCommand(this, command as CommandOf<"abort_compaction">); break;
+    case "abort": result = await handleAbortCommand(this, command as CommandOf<"abort">); break;
+    case "abort_retry": result = await handleAbortRetryCommand(this, command as CommandOf<"abort_retry">); break;
+    case "abort_bash": result = await handleAbortBashCommand(this, command as CommandOf<"abort_bash">); break;
+    case "clear_queue": result = await handleClearQueueCommand(this, command as CommandOf<"clear_queue">); break;
+    case "get_tools": result = await handleGetToolsCommand(this, command as CommandOf<"get_tools">); break;
+    case "get_commands": result = await handleGetCommandsCommand(this, command as CommandOf<"get_commands">); break;
+    case "set_tools": result = await handleSetToolsCommand(this, command as CommandOf<"set_tools">); break;
+    case "set_auto_compaction": result = await handleSetAutoCompactionCommand(this, command as CommandOf<"set_auto_compaction">); break;
+    case "set_auto_retry": result = await handleSetAutoRetryCommand(this, command as CommandOf<"set_auto_retry">); break;
+    case "set_steering_mode": result = await handleSetSteeringModeCommand(this, command as CommandOf<"set_steering_mode">); break;
+    case "set_follow_up_mode": result = await handleSetFollowUpModeCommand(this, command as CommandOf<"set_follow_up_mode">); break;
+    case "extension_ui_response": result = await handleExtensionUiResponseCommand(this, command as CommandOf<"extension_ui_response">); break;
+    case "extension_ui_input": result = await handleExtensionUiInputCommand(this, command as CommandOf<"extension_ui_input">); break;
+    case "bash": result = await handleBashCommand(this, command as CommandOf<"bash">); break;
+    case "abort_bash": result = await handleAbortBashCommand(this, command as CommandOf<"abort_bash">); break;
       }
-
-      case "abort_retry":
-        // Cancel an in-flight auto-retry backoff without aborting the whole run.
-        abortRetry(this.inner);
-        return null;
-
-      case "abort":
-        this.forceShutdownOnIdle = true;
-        // Arm the forced cleanup now: the reset above ran before this flag,
-        // and the final reset only runs once the SDK run has unwound.
-        this.resetIdleTimer();
-        // Stop must unwind extension commands that have not started the agent yet.
-        this.extensionUiAbortController.abort(new DOMException("Extension UI cancelled by Stop", "AbortError"));
-        // A prompt still waiting for MCP servers is withdrawn before it starts a run.
-        if (this.mcpPromptWait) {
-          const wait = this.mcpPromptWait;
-          wait.controller.abort();
-          await wait.done;
-        }
-        try {
-          await this.withFinalIdleReset(() => this.inner.abort());
-          return null;
-        } finally {
-          if (!this.isRunning()) this.forceShutdownOnIdle = false;
-        }
-
-      case "get_state": {
-        const model = this.inner.model;
-        const contextUsage = this.inner.getContextUsage();
-        return {
-          sessionId: this.inner.sessionId,
-          sessionFile: this.inner.sessionFile ?? "",
-          isStreaming: this.inner.isStreaming,
-          streamingMessage: this.inner.agent.state?.streamingMessage,
-          isPromptRunning: this.pendingPromptCount > 0,
-          isBashRunning: this.inner.isBashRunning,
-          isCompacting: this.inner.isCompacting,
-          autoCompactionEnabled: this.inner.autoCompactionEnabled,
-          autoRetryEnabled: this.inner.autoRetryEnabled,
-          steeringMode: this.inner.steeringMode,
-          followUpMode: this.inner.followUpMode,
-          model: model ? { id: model.id, provider: model.provider } : undefined,
-          messageCount: 0,
-          pendingMessageCount: this.inner.pendingMessageCount,
-          queuedMessages: {
-            steering: [...this.inner.getSteeringMessages()],
-            followUp: [...this.inner.getFollowUpMessages()],
-          },
-          contextUsage: contextUsage
-            ? { percent: contextUsage.percent, contextWindow: contextUsage.contextWindow, tokens: contextUsage.tokens }
-            : null,
-          // An exact prompt is projected onto each run by the inline extension. Every other
-          // session reports `agent.state.systemPrompt`, which replays the transcript: that is
-          // what the model actually saw, including sections a `before_agent_start` handler
-          // changed for the run. It stays empty until the first run persists a system message,
-          // so a session that has not sent anything yet falls back to the session getter, which
-          // renders the prompt from the current options. The getter alone would drop those
-          // per-run changes again once the run ends.
-          systemPrompt: this.exactSystemPrompt?.() ?? (replayStateSystemPrompt(this.inner) || this.inner.systemPrompt || ""),
-          thinkingLevel: this.inner.agent.state?.thinkingLevel ?? "off",
-          extensionStatuses: this.getExtensionStatuses(),
-          extensionWidgets: this.getExtensionWidgets(),
-          routedModel: this.getRoutedModel(),
-          cacheWarming: this.getCacheWarming(),
-        };
-      }
-
-      case "set_model": {
-        const { provider, modelId } = command as { provider: string; modelId: string };
-        let model = this.inner.modelRuntime.getModel(provider, modelId);
-        if (!model) {
-          await this.inner.modelRuntime.refresh({ allowNetwork: false });
-          model = this.inner.modelRuntime.getModel(provider, modelId);
-        }
-        if (!model) throw new Error(`Model not found: ${provider}/${modelId}`);
-        await this.inner.setModel(model);
-        invalidateModelsCache();
-        invalidateSessionListCache();
-        return { id: model.id, provider: model.provider };
-      }
-
-      case "fork": {
-        if (this.inner.isBashRunning) {
-          throw new Error("Cannot fork while a shell command is running");
-        }
-        // Forking copies finished entries from disk into a new file and never
-        // touches this AgentSession, so a running source keeps its run. Only an
-        // idle source is shut down, because the browser moves to the child.
-        const keepSource = this.isSessionRunningForReplacement();
-        return this.withSessionReplacement("fork", async () => {
-          const entryId = command.entryId as string;
-          const sessionManager = this.inner.sessionManager;
-          const currentSessionFile = this.inner.sessionFile;
-
-          if (!sessionManager.isPersisted()) return { cancelled: true };
-          if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
-
-          const entry = sessionManager.getEntry(entryId);
-          if (!entry) throw new Error("Invalid entry ID for forking");
-
-          const { newSessionId } = this.writeForkedSession(entry.parentId ?? null);
-          if (!keepSource) await this.shutdownAfterSessionReplacement("fork");
-          return { cancelled: false, newSessionId };
-        });
-      }
-
-      case "fork_branch": {
-        if (this.inner.isBashRunning) {
-          throw new Error("Cannot fork while a shell command is running");
-        }
-        const entryId = command.entryId as string;
-        const sessionManager = this.inner.sessionManager;
-        const currentSessionFile = this.inner.sessionFile;
-        if (!sessionManager.isPersisted()) return { cancelled: true };
-        if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
-        if (!sessionManager.getEntry(entryId)) throw new Error("Invalid entry ID for forking");
-        if (!existsSync(currentSessionFile)) throw new Error(UNSAVED_SESSION_FORK_ERROR);
-
-        const sessionDir = sessionManager.getSessionDir();
-        const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
-        const forkedPath = sourceManager.createBranchedSession(entryId);
-        if (!forkedPath) throw new Error("Failed to create forked session");
-
-        const newSessionId = SessionManager.open(forkedPath, sessionDir).getSessionId();
-        cacheSessionPath(newSessionId, forkedPath);
-        invalidateSessionListCache();
-        return { cancelled: false, newSessionId };
-      }
-
-      case "clone": {
-        if (this.isSessionRunningForReplacement()) {
-          throw new Error("Cannot clone while the session is running");
-        }
-        const sessionManager = this.inner.sessionManager;
-        const currentSessionFile = this.inner.sessionFile;
-        const leafId = typeof command.leafId === "string" ? command.leafId : sessionManager.getLeafId();
-        const branchHasAssistant = leafId && sessionManager.getBranch(leafId).some(
-          (entry) => entry.type === "message" && entry.message.role === "assistant",
-        );
-
-        if (!currentSessionFile || !existsSync(currentSessionFile)) return { cancelled: true };
-        if (!leafId || !branchHasAssistant) return { cancelled: true };
-
-        return this.withSessionReplacement("clone", async () => {
-          const sessionDir = sessionManager.getSessionDir();
-          const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
-          const clonedPath = sourceManager.createBranchedSession(leafId);
-          if (!clonedPath || !existsSync(clonedPath)) throw new Error("Failed to clone current session branch");
-
-          const newSessionId = SessionManager.open(clonedPath, sessionDir).getSessionId();
-          cacheSessionPath(newSessionId, clonedPath);
-          invalidateSessionListCache();
-          await this.shutdownAfterSessionReplacement("clone");
-          return { cancelled: false, newSessionId };
-        });
-      }
-
-      case "navigate_tree": {
-        if (this.inner.isBashRunning) {
-          throw new Error("Cannot navigate while a shell command is running");
-        }
-        // `summarize` asks pi to summarize the branch being left onto the target (pi's
-        // "Summarize branch?" in /tree); the request blocks until the summary is written,
-        // and abort_branch_summary answers it with { cancelled: true, aborted: true }.
-        const summarize = command.summarize === true;
-        if (summarize) this.advancePhase({ type: "branch-summary-started" });
-        try {
-          return await this.navigateTreeKeepingToolSelection(command.targetId as string, {
-            ...(summarize ? { summarize: true } : {}),
-            ...(typeof command.customInstructions === "string" && command.customInstructions.trim()
-              ? { customInstructions: command.customInstructions.trim() }
-              : {}),
-          });
-        } finally {
-          if (summarize) this.advancePhase({ type: "branch-summary-finished" });
-        }
-      }
-
-      case "abort_branch_summary": {
-        abortBranchSummary(this.inner);
-        return null;
-      }
-
-      case "set_thinking_level": {
-        // 0.86: setThinkingLevel clamps to getAvailableThinkingLevels() and
-        // DeepSeek-compat models include their mapped levels in that list —
-        // no manual state force-back needed anymore.
-        this.inner.setThinkingLevel(command.level as string);
-        invalidateSessionListCache();
-        return null;
-      }
-
-      case "compact": {
-        try {
-          return await this.withFinalIdleReset(() =>
-            this.inner.compact(command.customInstructions as string | undefined)
-          );
-        } finally {
-          invalidateSessionListCache();
-        }
-      }
-
-      case "set_session_name": {
-        const name = (command.name as string | undefined)?.trim();
-        if (!name) throw new Error("Session name cannot be empty");
-        this.inner.setSessionName(name);
-        invalidateSessionListCache();
-        return null;
-      }
-
-      case "get_session_stats": {
-        return {
-          ...this.inner.getSessionStats(),
-          sessionName: this.inner.sessionManager.getSessionName(),
-          costBreakdown: getUsageCostBreakdown(toSessionEntries(this.inner.sessionManager.getEntries())),
-          cacheWarming: this.getCacheWarming(),
-        };
-      }
-
-      case "get_last_assistant_text": {
-        return { text: this.inner.getLastAssistantText() ?? "" };
-      }
-
-      case "set_auto_compaction": {
-        this.inner.setAutoCompactionEnabled(command.enabled as boolean);
-        return null;
-      }
-
-      case "clear_queue": {
-        // Full clear only: pi has no single-item dequeue, and clear+requeue
-        // races against the agent loop pulling messages mid-flight.
-        return this.inner.clearQueue();
-      }
-
-      case "steer": {
-        const steerImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-        await this.inner.steer(command.message as string, steerImages?.length ? steerImages : undefined);
-        return null;
-      }
-
-      case "follow_up": {
-        const followImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-        await this.inner.followUp(command.message as string, followImages?.length ? followImages : undefined);
-        return null;
-      }
-
-      case "get_tools": {
-        // A hidden tool is withdrawn: pi ignores it when setting the active tools.
-        const all: ToolInfo[] = this.inner.getAllTools().filter((t) => t.exposure !== "hidden");
-        const active = new Set<string>(this.inner.getActiveToolNames());
-        // The definition's description is not always what the model gets: `prepareLoadout`
-        // hooks rewrite the declared ones (codemode lists its nested tools and the MCP types).
-        const declared = new Map((this.inner.agent.state?.tools ?? []).map((t) => [t.name, t.description]));
-        // Active and callable, but requests leave the declaration out: codemode's "only" mode
-        // does this to active `direct` tools. The set is private to pi 0.99's AgentSession.
-        const hiddenDeclarations: unknown = Reflect.get(this.inner, "_hiddenDeclarations");
-        const hidden = hiddenDeclarations instanceof Set ? hiddenDeclarations : new Set<unknown>();
-        return all.map((t) => ({
-          ...t,
-          description: declared.get(t.name) ?? t.description,
-          active: active.has(t.name),
-          declarationHidden: hidden.has(t.name),
-        }));
-      }
-
-      case "get_commands": {
-        const commands: SlashCommandInfo[] = [];
-        for (const registered of this.inner.extensionRunner.getRegisteredCommands()) {
-          commands.push({
-            name: registered.invocationName,
-            description: registered.description,
-            source: "extension",
-            sourceInfo: registered.sourceInfo,
-          });
-        }
-        for (const template of this.inner.promptTemplates) {
-          commands.push({
-            name: template.name,
-            description: template.description,
-            source: "prompt",
-            sourceInfo: template.sourceInfo,
-          });
-        }
-        for (const skill of this.inner.resourceLoader.getSkills().skills) {
-          commands.push({
-            name: `skill:${skill.name}`,
-            description: skill.description,
-            source: "skill",
-            sourceInfo: skill.sourceInfo,
-          });
-        }
-        return { commands };
-      }
-
-      case "set_tools": {
-        const toolNames = command.toolNames as string[];
-        this.setActiveToolSelection(toolNames);
-        return null;
-      }
-
-      case "reload": {
-        if (this.extensionUiAbortController.signal.aborted) {
-          this.extensionUiAbortController = new AbortController();
-        }
-        const activeToolNames = this.inner.getActiveToolNames();
-        await this.waitForExtensionsBound();
-        this.extensionStatuses.clear();
-        this.resetExtensionWidgetsForReload();
-        this.syncProjectTrust();
-        await this.inner.reload();
-        // pi rebuilds from the tools active before, then extensions adjust them as they start
-        // again; carry that result so a tool one switched off during reload stays off.
-        this.setActiveToolSelection(activeToolNames);
-        if (!hasBindExtensions(this.inner)) {
-          this.inner.extensionRunner.setUIContext?.(this.createExtensionUiContext(), "rpc");
-        }
-        invalidateModelsCache();
-        return { success: true };
-      }
-
-      case "abort_compaction": {
-        this.inner.abortCompaction();
-        return null;
-      }
-
-      case "extension_ui_response": {
-        this.resolveExtensionUiResponse(command as ExtensionUiResponse);
-        return null;
-      }
-
-      case "extension_ui_input": {
-        this.handleExtensionUiInput(command.id as string, command.data as string);
-        return null;
-      }
-
-      case "set_auto_retry": {
-        this.inner.setAutoRetryEnabled(command.enabled as boolean);
-        return null;
-      }
-
-      case "set_steering_mode": {
-        // Silently a no-op on a build without delivery modes, like the old `?.()`.
-        setSteeringMode(this.inner, command.mode);
-        return null;
-      }
-
-      case "set_follow_up_mode": {
-        setFollowUpMode(this.inner, command.mode);
-        return null;
-      }
-
-      case "bash": {
-        if (this.pendingPromptCount > 0 || this.inner.isStreaming || this.inner.isCompacting || this.inner.isBashRunning) {
-          throw new Error("Cannot run a shell command while the session is busy");
-        }
-        const execution = this.inner.executeBash(
-          command.command as string,
-          undefined,
-          {
-            excludeFromContext: command.excludeFromContext as boolean | undefined,
-            operations: createProjectCommandBashOperations({
-              shellPath: this.inner.settingsManager.getShellPath(),
-            }),
-          },
-        );
-        notifyRunningChange();
-        this.advancePhase({ type: "bash-started" });
-        try {
-          const result = await execution;
-          this.persistBashOnlySession();
-          return result;
-        } finally {
-          this.advancePhase({ type: "bash-finished" });
-          this.resetIdleTimer();
-          invalidateSessionListCache();
-          // executeBash emits no start/end SDK events (only output deltas);
-          // keep the running-events stream in sync from the RPC boundary.
-          notifyRunningChange();
-        }
-      }
-
-      case "abort_bash": {
-        this.forceShutdownOnIdle = true;
-        this.resetIdleTimer();
-        this.inner.abortBash();
-        return null;
-      }
-
-        default:
-          throw new Error(`Unsupported command: ${type}`);
-      }
+      return result;
     } finally {
       if (tracksMutation) this.activeMutatingCommands = Math.max(0, this.activeMutatingCommands - 1);
     }
@@ -1408,7 +939,7 @@ export class AgentSessionWrapper {
    * MCP host's own handler runs after every other extension's, and one that
    * never returns would leave its records behind (lib/mcp-host.ts).
    */
-  private disposeMcpHost(): void {
+  disposeMcpHost(): void {
     if (this.mcpHostDisposed) return;
     this.mcpHostDisposed = true;
     try {
@@ -1533,13 +1064,13 @@ export class AgentSessionWrapper {
     }
   }
 
-  private resolveExtensionUiResponse(response: ExtensionUiResponse): void {
+  resolveExtensionUiResponse(response: ExtensionUiResponse): void {
     const pending = this.pendingUiResponses.get(response.id);
     if (!pending) return;
     pending.resolve(response);
   }
 
-  private getRoutedModel(): RoutedModelInfo | undefined {
+  getRoutedModel(): RoutedModelInfo | undefined {
     const routed = this.inner.routedModel;
     if (!routed) return undefined;
     return {
@@ -1549,7 +1080,7 @@ export class AgentSessionWrapper {
     };
   }
 
-  private getCacheWarming(): CacheWarmingInfo | undefined {
+  getCacheWarming(): CacheWarmingInfo | undefined {
     // Structural fakes and pre-0.86 sessions have no cache warming to report.
     const mode = this.inner.settingsManager?.getCacheWarmingMode?.();
     if (!mode) return undefined;
@@ -1560,11 +1091,11 @@ export class AgentSessionWrapper {
     };
   }
 
-  private getExtensionStatuses(): Array<{ key: string; text: string }> {
+  getExtensionStatuses(): Array<{ key: string; text: string }> {
     return Array.from(this.extensionStatuses, ([key, text]) => ({ key, text }));
   }
 
-  private getExtensionWidgets(): ExtensionWidgetItem[] {
+  getExtensionWidgets(): ExtensionWidgetItem[] {
     return Array.from(this.extensionWidgets.values());
   }
 
@@ -1608,7 +1139,7 @@ export class AgentSessionWrapper {
     return generation;
   }
 
-  private clearExtensionWidgets(emitClear: boolean): void {
+  clearExtensionWidgets(emitClear: boolean): void {
     const keys = new Set([
       ...this.extensionWidgets.keys(),
       ...this.activeExtensionWidgets.keys(),
@@ -1616,7 +1147,7 @@ export class AgentSessionWrapper {
     for (const key of keys) this.clearExtensionWidget(key, emitClear);
   }
 
-  private resetExtensionWidgetsForReload(): void {
+  resetExtensionWidgetsForReload(): void {
     this.extensionWidgetsResetting = true;
     try {
       const factoryKeys = [...this.activeExtensionWidgets.keys()];
@@ -1791,7 +1322,7 @@ export class AgentSessionWrapper {
     this.emit(event);
   }
 
-  private closeCustomUi(id: string, value: unknown): void {
+  closeCustomUi(id: string, value: unknown): void {
     const custom = this.activeCustomUis.get(id);
     if (!custom || custom.settled) return;
     custom.settled = true;
@@ -1812,7 +1343,7 @@ export class AgentSessionWrapper {
     custom.resolve(value);
   }
 
-  private handleExtensionUiInput(id: string, data: string): void {
+  handleExtensionUiInput(id: string, data: string): void {
     const custom = this.activeCustomUis.get(id);
     if (!custom || typeof data !== "string") return;
     try {
@@ -1955,7 +1486,7 @@ export class AgentSessionWrapper {
     });
   }
 
-  private createExtensionUiContext(): ExtensionUiContextLike {
+  createExtensionUiContext(): ExtensionUiContextLike {
     return {
       select: (title, options, opts) => this.requestExtensionUi(
         { method: "select", title, options, ...(opts?.timeout ? { timeout: opts.timeout } : {}) },
@@ -2087,7 +1618,7 @@ export class AgentSessionWrapper {
    * Copies the active path up to `targetLeafId` into a new session file, or creates an empty
    * session linked to this one when there is nothing before the fork point.
    */
-  private writeForkedSession(targetLeafId: string | null): { newSessionId: string; newSessionFile: string } {
+  writeForkedSession(targetLeafId: string | null): { newSessionId: string; newSessionFile: string } {
     const sessionManager = this.inner.sessionManager;
     const currentSessionFile = this.inner.sessionFile;
     if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
@@ -2246,7 +1777,7 @@ export class AgentSessionWrapper {
     };
   }
 
-  private syncProjectTrust(): void {
+  syncProjectTrust(): void {
     const status = getProjectTrustStatus(this.cwd, getAgentDir());
     this.inner.settingsManager.setProjectTrusted(status.trusted);
   }

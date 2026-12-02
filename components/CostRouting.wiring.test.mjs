@@ -6,11 +6,11 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const chatInput = await read("./ChatInput.tsx");
 const appShell = await read("./AppShell.tsx");
 const hook = await read("../hooks/useAgentSession.ts");
-const rpcManager = await read("../lib/session/wrapper.ts");
+const rpcManager = await read("../lib/session/commands/session.ts");
 
 test("the wrapper reports where a virtual model routed and the cache-warming state", () => {
-  assert.match(rpcManager, /routedModel: this\.getRoutedModel\(\),\s*cacheWarming: this\.getCacheWarming\(\),/);
-  assert.match(rpcManager, /costBreakdown: getUsageCostBreakdown\(toSessionEntries\(this\.inner\.sessionManager\.getEntries\(\)\)\)/);
+  assert.match(rpcManager, /routedModel: host\.getRoutedModel\(\),\s*cacheWarming: host\.getCacheWarming\(\),/);
+  assert.match(rpcManager, /costBreakdown: getUsageCostBreakdown\(toSessionEntries\(host\.inner\.sessionManager\.getEntries\(\)\)\)/);
   // Every state sync carries them, so the composer and the panel follow each run.
   assert.match(hook, /setRoutedModel\(state\?\.routedModel \?\? null\);\s*setCacheWarming\(state\?\.cacheWarming \?\? null\);/);
 });

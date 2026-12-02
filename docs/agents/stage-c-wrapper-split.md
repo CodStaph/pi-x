@@ -1,17 +1,26 @@
 # Stage C2-3 / C2-4 — splitting the session runtime
 
-Status: **steps 1–3 done (0bfa68c, the wrapper move, and the start move); step 4 (command switch) pending the merge window.** This records
-what the split needs so the next attempt does not rediscover it. `P2` of
-`docs/architecture-improvement-plan.zh-CN.md` asks for `lib/session/start.ts` and
-`lib/session/wrapper.ts`; both were blocked on the dependency below, not on effort.
+Status: **done — steps 1–4 complete.** This records what the split needed so a later
+attempt does not rediscover it. `P2` of `docs/architecture-improvement-plan.zh-CN.md` asked for
+`lib/session/start.ts` and `lib/session/wrapper.ts`; the dependency below had to be cleared
+first, and the command switch then split into `lib/session/commands/` (the `send()`
+dispatch now looks up handlers instead of carrying 31 cases).
 
 ## What is there now
 
 | Piece | Lines | Notes |
 |---|---:|---|
-| `AgentSessionWrapper` class | `lib/session/wrapper.ts` (moved) | was 336–2310 of `lib/rpc-manager.ts` |
-| `startRpcSession()` + controller | `lib/session/start.ts` (moved) | was 2524–2753 + the controller block |
-| `lib/rpc-manager.ts` total | ~210 | re-export shell, setRpcSessionTools, getRpcSessionInfos |
+| `AgentSessionWrapper` class | `lib/session/wrapper.ts` | was 336–2310 of `lib/rpc-manager.ts` |
+| `startRpcSession()` + controller | `lib/session/start.ts` | was 2524–2753 + the controller block |
+| command switch | `lib/session/commands/*.ts` | 31 cases, `send()` is now a dispatch |
+| `lib/rpc-manager.ts` total | **211** | re-export shell, setRpcSessionTools, getRpcSessionInfos |
+
+Step 4 grouped the 31 cases by domain (`prompt/session/tools/ui/bash.ts`); handlers run
+against a `CommandHost` interface that exposes exactly the internals the switch needs.
+One real bug was caught by the tests and fixed along the way: dispatching with
+`return handleX(this, command)` released `activeMutatingCommands` in send()'s
+`finally` before the command finished — the session-replacement rejection tests
+caught it; the dispatch now awaits each handler inside the `try`.
 
 Couplings that make a plain `git mv` insufficient:
 
