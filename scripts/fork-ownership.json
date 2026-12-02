@@ -330,9 +330,9 @@
     },
     "lib/rpc-manager.ts": {
       "risk": "high",
-      "drift": 1909,
-      "reason": "The session runtime used to live here wholesale. Stage C moved the registry, start locks and running-set broadcast out to lib/session/registry.ts; stage C2-4 then moved AgentSessionWrapper and the command switch out to lib/session/wrapper.ts (fork-owned, not a merge surface). What remains is the re-export shell, the subagent controller, setRpcSessionTools, getRpcSessionInfos and startRpcSession. Upstream still owns its own rpc-manager, so an upstream edit to any of those regions can merge back cleanly and silently resurrect a second copy of the runtime; the merge window for the remaining moves is tracked in docs/agents/stage-c-wrapper-split.md.",
-      "structuralDrift": 1909,
+      "drift": 2169,
+      "reason": "The session runtime used to live here wholesale. Stage C moved the registry, start locks and running-set broadcast out to lib/session/registry.ts; stage C2-4 then moved AgentSessionWrapper to lib/session/wrapper.ts and startRpcSession plus the subagent controller to lib/session/start.ts (both fork-owned, not merge surfaces). What remains is the re-export shell, setRpcSessionTools, getRpcSessionInfos and the registry re-exports. Upstream still owns its own rpc-manager, so an upstream edit to any of those regions can merge back cleanly and silently resurrect a second copy of the runtime; the merge window for the remaining moves is tracked in docs/agents/stage-c-wrapper-split.md.",
+      "structuralDrift": 2169,
       "disposition": "accepted"
     },
     "components/BranchNavigator.tsx": {

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "updatedAt": "2026-12-03",
   "note": "Ratchet for the SDK boundary; see scripts/measure-sdk-boundary.mjs and docs/architecture-improvement-plan.zh-CN.md (stage A5). Metrics may only go down.",
-  "reason": "Raised for stage C2-4: AgentSessionWrapper moved from lib/rpc-manager.ts to lib/session/wrapper.ts. The relocation adds no new SDK coupling — the same three SDK imports (pi-agent-core types, pi-coding-agent, pi-tui) follow the class, and lib/rpc-manager.ts keeps two (types + session construction). The +1 file / +1 statement is the wrapper module itself, which is fork-owned and is the SDK adaptation point by design. Earlier raises still stand: lazy imports and root-level server files are now counted, and lib/migrations/index.ts needs getAgentDir.",
+  "reason": "Raised for stage C2-4 steps 2-3: the session runtime split into lib/session/wrapper.ts (the wrapper class) and lib/session/start.ts (startRpcSession + the subagent controller). Both are new SDK-importing files, but the relocation adds no new coupling — the same SDK imports follow the code, and lib/rpc-manager.ts keeps none of the session construction. Earlier raises still stand: lazy imports and root-level server files are now counted, lib/migrations/index.ts needs getAgentDir.",
   "metrics": {
-    "sdkImportFiles": 74,
-    "sdkImportStatements": 93,
+    "sdkImportFiles": 75,
+    "sdkImportStatements": 94,
     "unsafeAssertions": 25
   }
 }

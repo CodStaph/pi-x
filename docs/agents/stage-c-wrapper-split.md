@@ -1,6 +1,6 @@
 # Stage C2-3 / C2-4 — splitting the session runtime
 
-Status: **steps 1–2 done (0bfa68c, and the C2-4 wrapper move); steps 3–4 pending the merge window.** This records
+Status: **steps 1–3 done (0bfa68c, the wrapper move, and the start move); step 4 (command switch) pending the merge window.** This records
 what the split needs so the next attempt does not rediscover it. `P2` of
 `docs/architecture-improvement-plan.zh-CN.md` asks for `lib/session/start.ts` and
 `lib/session/wrapper.ts`; both were blocked on the dependency below, not on effort.
@@ -10,8 +10,8 @@ what the split needs so the next attempt does not rediscover it. `P2` of
 | Piece | Lines | Notes |
 |---|---:|---|
 | `AgentSessionWrapper` class | `lib/session/wrapper.ts` (moved) | was 336–2310 of `lib/rpc-manager.ts` |
-| `startRpcSession()` | 2524–2753 (**230**) | same file, moves in step 3 |
-| `lib/rpc-manager.ts` total | ~590 | re-export shell + subagent controller + start/tools/infos |
+| `startRpcSession()` + controller | `lib/session/start.ts` (moved) | was 2524–2753 + the controller block |
+| `lib/rpc-manager.ts` total | ~210 | re-export shell, setRpcSessionTools, getRpcSessionInfos |
 
 Couplings that make a plain `git mv` insufficient:
 
@@ -80,9 +80,16 @@ changes in the same step.
    ratchet raised deliberately (the wrapper module is a new SDK-importing file;
    no new coupling). The source-sentinel tests that read `rpc-manager.ts` for
    class internals now read `lib/session/wrapper.ts`.
-3. **Move `startRpcSession()` + `closingRpcSessionWait()` to `lib/session/start.ts`.**
-   Acceptance: `rpc-manager.ts` ≤ 400 lines; `export { startRpcSession } from …` keeps
-   `app/api/**` imports working.
+3. **Move `startRpcSession()` + `closingRpcSessionWait()` to `lib/session/start.ts`. — DONE.**
+   The subagent controller moved with them (startRpcSession constructs and injects
+   it; keeping it in rpc-manager would have cycled start → rpc-manager → start).
+   `rpc-manager.ts` keeps re-exports; acceptance met: the file is now ~210 lines
+   (registry re-exports, wrapper/start re-exports, setRpcSessionTools,
+   getRpcSessionInfos), `tsc` passes, the full suite passes, `npm run drift`
+   recomputed (rpc-manager structural drift 1909 → 2169: moving code out of an
+   upstream-owned file grows its diff), `npm run drift:sdk` ratchet raised twice,
+   deliberately, once per moved module (no new coupling). Source sentinels that
+   read rpc-manager.ts for startup or controller internals now read start.ts.
 4. **Then C2-2 (`lib/session/commands/*`).** The command switch can only move once the
    wrapper is its own module with an explicit surface; before that a handler would need
    `ctx: any` and would undo stage A's typing.
