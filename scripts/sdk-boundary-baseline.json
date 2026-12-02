@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-10-22",
+  "updatedAt": "2026-12-03",
   "note": "Ratchet for the SDK boundary; see scripts/measure-sdk-boundary.mjs and docs/architecture-improvement-plan.zh-CN.md (stage A5). Metrics may only go down.",
-  "reason": "Raised for two blind spots the ratchet itself had: lazy `await import(\"@earendil-works/…\")` was invisible (the export route and the startup warm-up use it), and root-level server files (instrumentation-node.ts) were not scanned at all. Those two are now counted, which is why the numbers went up by one file / two statements without any new dependency being added. The earlier raise (lib/migrations/index.ts needing getAgentDir) still stands.",
+  "reason": "Raised for stage C2-4: AgentSessionWrapper moved from lib/rpc-manager.ts to lib/session/wrapper.ts. The relocation adds no new SDK coupling — the same three SDK imports (pi-agent-core types, pi-coding-agent, pi-tui) follow the class, and lib/rpc-manager.ts keeps two (types + session construction). The +1 file / +1 statement is the wrapper module itself, which is fork-owned and is the SDK adaptation point by design. Earlier raises still stand: lazy imports and root-level server files are now counted, and lib/migrations/index.ts needs getAgentDir.",
   "metrics": {
-    "sdkImportFiles": 73,
-    "sdkImportStatements": 92,
+    "sdkImportFiles": 74,
+    "sdkImportStatements": 93,
     "unsafeAssertions": 25
   }
 }

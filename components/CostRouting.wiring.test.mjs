@@ -6,7 +6,7 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const chatInput = await read("./ChatInput.tsx");
 const appShell = await read("./AppShell.tsx");
 const hook = await read("../hooks/useAgentSession.ts");
-const rpcManager = await read("../lib/rpc-manager.ts");
+const rpcManager = await read("../lib/session/wrapper.ts");
 
 test("the wrapper reports where a virtual model routed and the cache-warming state", () => {
   assert.match(rpcManager, /routedModel: this\.getRoutedModel\(\),\s*cacheWarming: this\.getCacheWarming\(\),/);

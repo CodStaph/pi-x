@@ -18,7 +18,7 @@
 import { realpathSync } from "fs";
 import { resolve } from "path";
 import { cacheSessionPath, getSessionListVersion } from "../session-reader";
-import type { AgentSessionWrapper } from "../rpc-manager";
+import type { AgentSessionWrapper } from "./wrapper";
 
 declare global {
   var __piSessions: Map<string, AgentSessionWrapper> | undefined;

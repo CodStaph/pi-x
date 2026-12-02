@@ -330,9 +330,9 @@
     },
     "lib/rpc-manager.ts": {
       "risk": "high",
-      "drift": 652,
-      "reason": "The whole session runtime (wrapper, command switch, event projection, tool/model/MCP/subagent wiring) is fork work on an upstream file. Stage C moved the registry, start locks and running-set broadcast out to lib/session/registry.ts, which is fork-owned and therefore not a merge surface; the wrapper and the command switch stay here until they can move in one window (see docs/architecture-improvement-plan.zh-CN.md, stage C).",
-      "structuralDrift": 652,
+      "drift": 1909,
+      "reason": "The session runtime used to live here wholesale. Stage C moved the registry, start locks and running-set broadcast out to lib/session/registry.ts; stage C2-4 then moved AgentSessionWrapper and the command switch out to lib/session/wrapper.ts (fork-owned, not a merge surface). What remains is the re-export shell, the subagent controller, setRpcSessionTools, getRpcSessionInfos and startRpcSession. Upstream still owns its own rpc-manager, so an upstream edit to any of those regions can merge back cleanly and silently resurrect a second copy of the runtime; the merge window for the remaining moves is tracked in docs/agents/stage-c-wrapper-split.md.",
+      "structuralDrift": 1909,
       "disposition": "accepted"
     },
     "components/BranchNavigator.tsx": {

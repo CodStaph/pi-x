@@ -56,7 +56,7 @@ test("automation gear stays hidden while values are unknown (new session)", () =
 });
 
 test("server supports the automation command set end to end", () => {
-  const rpc = readFileSync(new URL("../lib/rpc-manager.ts", import.meta.url), "utf8");
+  const rpc = readFileSync(new URL("../lib/session/wrapper.ts", import.meta.url), "utf8");
   for (const cmd of ["set_auto_compaction", "set_auto_retry", "set_steering_mode", "set_follow_up_mode", "abort_retry"]) {
     assert.match(rpc, new RegExp(`case "${cmd}"`), cmd);
   }
