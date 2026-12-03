@@ -1,6 +1,6 @@
 import { createModelRuntimeWithExtensions } from "@/lib/model-runtime";
 import { readCodemodePreference } from "@/lib/codemode-settings";
-import { listNonChatModels, type NonChatModelRuntime } from "@/lib/nonchat-models";
+import { listNonChatModels } from "@/lib/nonchat-models";
 
 export const runtime = "nodejs";
 
@@ -13,7 +13,7 @@ export async function GET() {
   try {
     const modelRuntime = await createModelRuntimeWithExtensions();
     const [models, codemode] = await Promise.all([
-      listNonChatModels(modelRuntime as unknown as NonChatModelRuntime),
+      listNonChatModels(modelRuntime),
       readCodemodePreference(),
     ]);
     return Response.json({ ...models, codemode });

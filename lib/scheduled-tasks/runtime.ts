@@ -1,4 +1,4 @@
-import type { RunnerDeps, RunnerSession } from "./runner";
+import type { RunnerDeps } from "./runner";
 
 /**
  * Wires the runner to the live session registry. rpc-manager is imported on
@@ -21,6 +21,6 @@ export const liveRunnerDeps: RunnerDeps = {
     });
     allowFileRoot(cwd);
     invalidateSessionListCache();
-    return { session: session as unknown as RunnerSession, sessionId: realSessionId };
+    return { session, sessionId: realSessionId };
   },
 };

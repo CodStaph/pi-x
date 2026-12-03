@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { AGENT_ERROR_CODES } from "@/lib/agent-error-codes";
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingLevel } from "@/lib/types";
 import { existsSync } from "fs";
 import { randomUUID } from "crypto";
 import { allowFileRoot } from "@/lib/file-access";

@@ -103,7 +103,7 @@ export async function executeRun(
     const askedFor = new Set<string>();
     unsubscribe = session.onEvent((event) => {
       if (event.type === "extension_ui_request") {
-        const request = event as unknown as ExtensionUiRequest;
+        const request = event as ExtensionUiRequest;
         if (isBlockingExtensionUiRequest(request) && !askedFor.has(request.id)) {
           askedFor.add(request.id);
           onAttention?.();

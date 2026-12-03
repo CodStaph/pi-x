@@ -1,4 +1,5 @@
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "../agent-dir";
+import { globalSlot } from "./global-slot";
 import { subscribeScheduledTaskEvents } from "./events";
 import { listAllRuns } from "./store";
 import type { ScheduledTaskEvent } from "./types";
@@ -29,7 +30,7 @@ interface IndexState {
 }
 
 function holder(): Record<symbol, IndexState | undefined> {
-  return globalThis as unknown as Record<symbol, IndexState | undefined>;
+  return globalSlot<IndexState>(INDEX_KEY);
 }
 
 const INVALIDATING = new Set<ScheduledTaskEvent["type"]>(["run_started", "run_finished", "task_changed"]);

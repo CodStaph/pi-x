@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./agent-dir";
 import type { LocalizedOutputLocale } from "./api-types";
 import { writePrivateFileAtomicSync } from "./atomic-file";
 

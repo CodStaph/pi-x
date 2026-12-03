@@ -1,15 +1,27 @@
 import { randomUUID } from "node:crypto";
-import type { Agent, AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import {
-  getSupportedThinkingLevels,
-  normalizeContext,
-  type Api,
-  type AssistantMessage,
-  type Context,
-  type Model,
-  type SimpleStreamOptions,
+import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
+import { getSupportedThinkingLevels, normalizeContext } from "@earendil-works/pi-ai";
+import type {
+  Api,
+  AssistantMessage,
+  Context,
+  Model,
+  SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import type { ThinkingLevel } from "./types";
+
+/** The part of an agent the title request is built from (structural, so the route and its tests never import the SDK for it). */
+export interface TitleAgentSource {
+  readonly state?: {
+    readonly model?: Model<Api>;
+    readonly messages?: readonly AgentMessage[];
+  };
+  streamFunction?: StreamFn;
+  getApiKey?(provider: string): Promise<string | undefined> | string | undefined;
+  transport?: SimpleStreamOptions["transport"];
+  thinkingBudgets?: SimpleStreamOptions["thinkingBudgets"];
+  maxRetryDelayMs?: SimpleStreamOptions["maxRetryDelayMs"];
+}
 
 const TITLE_TIMEOUT_MS = 90_000;
 const TITLE_MAX_TOKENS = 256;
@@ -85,8 +97,9 @@ export function resolveTitleThinkingLevel(model: Model<Api>): ThinkingLevel {
  * session id, and cacheRetention "none". The request is too small and too
  * unique to reuse the live session's prefix or write a cache nobody will read.
  */
-export function buildTitleRequest(source: Agent, transcript: string): TitleRequest {
-  const model = source.state.model;
+export function buildTitleRequest(source: TitleAgentSource, transcript: string): TitleRequest {
+  const model = source.state?.model;
+  if (!model) throw new Error("The session has no model to name it with");
   const thinkingLevel = resolveTitleThinkingLevel(model);
   return {
     model,
@@ -278,18 +291,18 @@ function titleFromAssistant(message: AssistantMessage): GeneratedSessionTitle {
   };
 }
 
-export async function generateSessionTitle(source: AgentSession): Promise<GeneratedSessionTitle> {
-  const sourceAgent = source.agent;
+export async function generateSessionTitle(source: { agent: TitleAgentSource }): Promise<GeneratedSessionTitle> {
+  const agent = source.agent;
   // Snapshot whatever the session holds right now. The transcript is plain
   // text the model reads once, so a turn still in flight only means the
   // newest reply is missing from it; there is nothing to wait for.
-  const transcript = buildTitleTranscript([...sourceAgent.state.messages]);
+  const transcript = buildTitleTranscript([...(agent.state?.messages ?? [])]);
   if (!transcript.trim()) {
     throw new Error("The session has no usable text to name");
   }
 
-  const { model, context, options } = buildTitleRequest(sourceAgent, transcript);
-  const apiKey = await sourceAgent.getApiKey?.(model.provider);
+  const { model, context, options } = buildTitleRequest(agent, transcript);
+  const apiKey = await agent.getApiKey?.(model.provider);
   const controller = new AbortController();
   const requestOptions: SimpleStreamOptions = {
     ...options,
@@ -301,7 +314,8 @@ export async function generateSessionTitle(source: AgentSession): Promise<Genera
 
   try {
     // Providers read the prompt from the transcript's leading system message.
-    const stream = await sourceAgent.streamFunction(model, normalizeContext(context), requestOptions);
+    const stream = await agent.streamFunction?.(model, normalizeContext(context), requestOptions);
+    if (!stream) throw new Error("This pi version cannot generate a session title");
     return titleFromAssistant(await stream.result());
   } catch (error) {
     if (controller.signal.aborted) {

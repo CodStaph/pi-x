@@ -28,7 +28,7 @@
 |---|---|---|---|---|---|---|---|
 | REQ-01 | 本文档 §3.1 | 重构 | AC-01a/b/c（见 §3.1） | tsc 通过 + npm test 0 失败 | 拆分后行为变更（既有测试失败） | R2.1 | 未开始 |
 | REQ-02 | 本文档 §3.2 | 重构 | AC-02a/b/c | reducer 表驱动测试全绿 | 传输层持有业务 state | R2.2 | **已完成**（e8a9b003 + 3b9df86e，client-state.ts 纯函数 reducer + transport.ts 传输层外移） |
-| REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 未开始 |
+| REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 🔄 **进行中**（持续；2026-12-04 本轮 77/96/25 → 59/70/10，断言达 ≤10 目标） |
 | REQ-04 | 本文档 §3.4 | 重构 | AC-04a/b | `grep 'from "@/hooks' lib` 为空 | 类型仍从 hook 导入 | R2.4 | 未开始 |
 | REQ-05 | 本文档 §3.5 | 约束 | AC-05a/b | 写入点清单测试通过 | 未登记的新写入点 | R2.5 | 未开始 |
 | REQ-06 | 本文档 §3.6 | 清理 | AC-06a/b | 删除后 npm test 全绿 | 误删活跃引用模块 | R2.6 | 未开始 |
@@ -92,8 +92,12 @@
 
 | AC | oracle | 负例 |
 |---|---|---|
-| AC-03a `npm run drift:sdk` 实测 ≤ 基线（73/92/25），抬基线须有 reason | 脚本输出 | 超基线未说明 |
+| AC-03a `npm run drift:sdk` 实测 ≤ 基线（77/96/25，棘轮文件为准），抬基线须有 reason | 脚本输出 | 超基线未说明 |
 | AC-03b SDK 升级 runbook 四项（drift / drift:sdk / check:ownership / npm test）全绿方可发布 | CI 记录 | 缺一项发布 |
+
+**出口判据**：棘轮只降不升；每轮压降后 `--update` 同步基线。
+
+**2026-12-04 本轮（R2.3）**：77/96/25 → **59/70/10**。手段：`lib/agent-dir.ts` 收敛 22 处 `getAgentDir`/`CONFIG_DIR_NAME` 直接 import（值边界放 `lib/`，因 ESLint 禁止 `lib/pi/` import SDK——那里只做类型镜像）；`lib/types.ts` 增 `ThinkingLevel` 结构联合（8 文件脱 SDK）；`lib/scheduled-tasks/global-slot.ts` 收敛三处 `globalThis` 断言为一处；`lib/image-blocks.ts` 收敛 ChatInput/MessageView 三处 flat image 断言；`TitleAgentSource` 结构类型替掉 auto-name 路由的 SDK 会话断言；`AgentSessionLike` 增 `agent.state.messages/model`、`streamFunction`、`getApiKey` 等真实会话字段。剩余 10 处断言均为正当逃逸口（SDK 私有字段写入、DOM 结构失配、facade 转换本身、MCP 联合类型）。
 
 ### 3.4 REQ-04：lib → hooks 分层倒挂（P1，0.5 天）
 

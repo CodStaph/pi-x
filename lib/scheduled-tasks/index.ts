@@ -1,4 +1,5 @@
 import { Scheduler } from "./scheduler";
+import { globalSlot } from "./global-slot";
 import { liveRunnerDeps } from "./runtime";
 
 export * from "./types";
@@ -12,7 +13,7 @@ const SCHEDULER_KEY = Symbol.for("pi-web:scheduler");
  * starts it) and the route handlers (which use it) are separate module graphs.
  */
 export function getScheduler(): Scheduler {
-  const holder = globalThis as unknown as Record<symbol, Scheduler | undefined>;
+  const holder = globalSlot<Scheduler>(SCHEDULER_KEY);
   return (holder[SCHEDULER_KEY] ??= new Scheduler({ runnerDeps: liveRunnerDeps }));
 }
 

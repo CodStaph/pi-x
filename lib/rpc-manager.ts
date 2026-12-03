@@ -1,4 +1,3 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { randomUUID } from "crypto";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { existsSync } from "fs";
@@ -11,7 +10,7 @@ import {
   appendSessionToolSelection,
   validateSessionToolSelection,
 } from "./session-tool-selection";
-import type { SessionInfo, SessionMessageEntry } from "./types";
+import type { SessionInfo, SessionMessageEntry, ThinkingLevel } from "./types";
 import { AgentSessionWrapper, THINKING_LEVEL_NAMES } from "./session/wrapper";
 import { closingRpcSessionWait, startRpcSession } from "./session/start";
 // Routes, hooks and tests import the registry helpers, the wrapper and the

@@ -620,7 +620,7 @@ class HostInstance {
       return redactor(text);
     };
     const stderr = (text: string | undefined) => (text === undefined ? {} : { stderr: maskStatusStderr(text, redact) });
-    watchTransport(transport as unknown as ObservedTransport, usesOAuth, (event) => {
+    watchTransport(transport as ObservedTransport, usesOAuth, (event) => {
       // An attempt the host let go still settles, for a prompt still waiting on it; `update()` records nothing for it.
       if (attempt.current !== transport) return;
       if (event.type === "ready") {

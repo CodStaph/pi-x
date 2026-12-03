@@ -782,7 +782,7 @@ function isInUrlComponent(url: string, offset: number): boolean {
 /** Encodes a draft into a server, or a note saying why it cannot be one. */
 export function finishDraft(draft: ServerDraft): { server: McpImportServer } | { note: McpImportNote } {
   const encoder = new Encoder(draft);
-  let config: Record<string, unknown>;
+  let config: McpServerConfig;
   // Encoded in config order, so fields are listed in the order the values appear.
   if (draft.transport === "stdio" && draft.command && previewText(draft.command) !== "") {
     const command = encoder.encode(["command"], draft.command);
@@ -825,7 +825,7 @@ export function finishDraft(draft: ServerDraft): { server: McpImportServer } | {
     server: {
       name: draft.name ?? "",
       ...(draft.originalName !== undefined ? { originalName: draft.originalName } : {}),
-      config: config as unknown as McpServerConfig,
+      config,
       fields: [...encoder.fields.values()],
       notes: draft.notes,
       source: draft.source,

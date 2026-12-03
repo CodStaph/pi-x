@@ -41,7 +41,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "../agent-dir";
 import { writePrivateFileAtomicSync } from "../atomic-file";
 
 /** What a migration may do to the filesystem, and nothing else. */

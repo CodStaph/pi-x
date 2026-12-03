@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getAgentDir, type McpExposure } from "@earendil-works/pi-coding-agent";
+import type { McpExposure } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "@/lib/agent-dir";
 import type {
   McpActionItemResult,
   McpActionResponse,

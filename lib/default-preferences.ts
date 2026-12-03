@@ -1,5 +1,5 @@
 import { join } from "path";
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingLevel } from "./types";
 import type { SettingsManager } from "@earendil-works/pi-coding-agent";
 import { displaySettingsPath } from "./enabled-models-runtime";
 

@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "fs";
 import { randomUUID } from "crypto";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "../agent-dir";
 import { decideSlot } from "./catch-up";
 import { emitScheduledTaskEvent } from "./events";
 import { acquireLease, isPidAlive, releaseLease } from "./lease";

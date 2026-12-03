@@ -1,17 +1,31 @@
 import type {
   AgentSessionEvent,
   BashOperations,
+  ModelRuntime,
   SessionManager,
   SettingsManager,
   SlashCommandInfo,
   Theme,
 } from "@earendil-works/pi-coding-agent";
-import type { AgentMessage as PiAgentMessage } from "@earendil-works/pi-agent-core";
-import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
+import type { AgentMessage as PiAgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
+import type {
+  Api,
+  ImageContent,
+  Model,
+  SimpleStreamOptions,
+  TextContent,
+} from "@earendil-works/pi-ai";
 import type { CacheWarmingInfo } from "./types";
 import type { UsageCostBreakdownEntry } from "./usage-breakdown";
 
 export type { PiAgentMessage };
+
+/**
+ * pi's stream function type: what a session runs one-off requests through.
+ * Re-exported here so modules that only *call* it never import the SDK for
+ * the type itself.
+ */
+export type { StreamFn } from "@earendil-works/pi-agent-core";
 
 export interface ContextUsage {
   percent: number | null;
@@ -118,6 +132,9 @@ type WidgetOptionsLike = {
   placement?: "aboveEditor" | "belowEditor";
 };
 
+/** What an extension's widget factory looks like to pi-web; pi's own is structurally compatible. */
+export type ExtensionWidgetFactory = (tui: unknown, theme: unknown) => unknown;
+
 export interface ExtensionUiContextLike {
   select(title: string, options: string[], opts?: DialogOptionsLike): Promise<string | undefined>;
   confirm(title: string, message: string, opts?: DialogOptionsLike): Promise<boolean>;
@@ -130,7 +147,7 @@ export interface ExtensionUiContextLike {
   setWorkingVisible(visible: boolean): void;
   setWorkingIndicator(options?: { frames?: string[]; intervalMs?: number }): void;
   setHiddenThinkingLabel(label?: string): void;
-  setWidget(key: string, content: string[] | ((...args: never[]) => unknown) | undefined, options?: WidgetOptionsLike): void;
+  setWidget(key: string, content: string[] | ExtensionWidgetFactory | undefined, options?: WidgetOptionsLike): void;
   setFooter(factory: unknown): void;
   setHeader(factory: unknown): void;
   setTitle(title: string): void;
@@ -163,11 +180,8 @@ export interface AgentSessionLike {
   /** pi ≥ 0.86: queued-message delivery mode ("all" | "one-at-a-time"). */
   readonly steeringMode?: string;
   readonly followUpMode?: string;
-  readonly model: ModelLike | undefined;
-  readonly modelRuntime: {
-    getModel: (provider: string, modelId: string) => ModelLike | undefined;
-    refresh: (options?: { allowNetwork?: boolean }) => Promise<unknown>;
-  };
+  readonly model: Model<Api> | undefined;
+  readonly modelRuntime: ModelRuntime;
   readonly sessionManager: SessionManager;
   readonly settingsManager: SettingsManager;
   /**
@@ -186,7 +200,18 @@ export interface AgentSessionLike {
       streamingMessage?: PiAgentMessage;
       /** The declared tools, with the descriptions `prepareLoadout` hooks set for the model. */
       readonly tools?: readonly { readonly name: string; readonly description: string }[];
+      /** The transcript, replayed from the session file. */
+      readonly messages?: readonly PiAgentMessage[];
+      /** The model the agent would use for its next turn. */
+      readonly model?: Model<Api>;
     };
+    /** The stream function a session runs one-off requests through (session titles). */
+    streamFunction?: StreamFn;
+    getApiKey?(provider: string): Promise<string | undefined> | string | undefined;
+    /** The agent's stream defaults, forwarded to every request it makes. */
+    transport?: SimpleStreamOptions["transport"];
+    thinkingBudgets?: SimpleStreamOptions["thinkingBudgets"];
+    maxRetryDelayMs?: SimpleStreamOptions["maxRetryDelayMs"];
   };
   readonly extensionRunner: ExtensionRunnerLike;
   readonly promptTemplates: readonly PromptTemplateLike[];

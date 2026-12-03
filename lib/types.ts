@@ -1,5 +1,12 @@
 // Types mirrored from pi-mono coding-agent session-manager
 
+/**
+ * pi's thinking levels, kept structural so modules that only name a level
+ * never import the SDK for it (`scripts/measure-sdk-boundary.mjs` counts every
+ * import). Identical union to the SDK's; keep in step on an SDK bump.
+ */
+export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface SessionHeader {
   type: "session";
   version?: number;

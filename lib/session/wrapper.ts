@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingLevel } from "../types";
 import { getAgentDir, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { randomUUID } from "crypto";
@@ -13,9 +13,9 @@ import { toSessionEntries } from "../pi/entries";
 import { IDLE_PHASE, compareBusy, isBusy, notePhaseMismatch, phaseFromFlags, reducePhase, signalFromAgentEvent, type SessionPhase, type SessionSignal } from "./state";
 import { notifyRunningChange } from "./registry";
 import { detectSessionCapabilities, hasBindExtensions, sdkReportsBusy, type SessionCapabilities } from "../pi/capabilities";
-import type { AgentSessionLike, ExtensionUiContextLike, NavigateTreeOptions } from "../pi-types";
+import type { AgentSessionLike, ExtensionUiContextLike, ExtensionWidgetFactory, NavigateTreeOptions } from "../pi-types";
 import type { CacheWarmingInfo, ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, RoutedModelInfo } from "../types";
-import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "../custom-ui-terminal";
+import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS } from "../custom-ui-terminal";
 import { readSubagentSessionResources, SUBAGENT_CONTROL_TOOL_NAMES } from "../subagents";
 import { resolveShellTools } from "../powershell-settings";
 import type { McpHost } from "../mcp-host";
@@ -83,8 +83,6 @@ type ExtensionWidgetComponent = {
   render: (width: number) => unknown;
   dispose?: () => void;
 };
-
-type ExtensionWidgetFactory = (tui: HeadlessCustomUiTui, theme: Theme) => unknown;
 
 type ActiveExtensionWidget = {
   key: string;
@@ -1546,7 +1544,7 @@ export class AgentSessionWrapper {
         if (typeof content === "function") {
           this.setExtensionWidgetFactory(
             key,
-            content as unknown as ExtensionWidgetFactory,
+            content,
             options,
           );
           return;
@@ -1679,7 +1677,7 @@ export class AgentSessionWrapper {
     withSession: ReplacedSessionCallback | undefined,
     started?: AgentSessionWrapper,
   ): Promise<{ cancelled: boolean }> {
-    this.emit({ type: "session_replaced", sessionId } as unknown as AgentEvent);
+    this.emit({ type: "session_replaced", sessionId });
     if (withSession) {
       const target = started ?? (await this.replacementStarter()(sessionId, sessionFile, undefined)).session;
       const ctx = target.inner.createReplacedSessionContext?.();

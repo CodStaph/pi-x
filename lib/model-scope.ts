@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingLevel } from "./types";
 import {
   resolveModelScopeWithDiagnostics,
   type ModelRuntime,
