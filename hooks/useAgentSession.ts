@@ -23,6 +23,22 @@ import {
   setSessionViewSnapshot,
 } from "@/lib/session-view-cache";
 import { clearDraft, getDraft, rekeyDraft, restoreDraftSubmission } from "@/lib/draft-store";
+import {
+  INITIAL_CLIENT_STATE,
+  PENDING_BASH_OUTPUT_CAP,
+  reduceClientEvent,
+  type ClientSessionState,
+} from "@/lib/session/client-state";
+import {
+  createAgentEventStream,
+  EVENT_STREAM_READY_TIMEOUT_MS,
+  EVENT_STREAM_RECONNECT_DELAY_MS,
+  AGENT_STATE_RECONCILE_MS,
+  BASH_STATE_RECONCILE_MS,
+  reconcileAgentState,
+  useAgentStatePolling,
+  useSessionHookMounted,
+} from "@/lib/session/transport";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
 import { CONFIGURED_TOOL_PRESET, getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
 import type { SessionStatsInfo } from "@/lib/pi-types";
@@ -199,13 +215,8 @@ const PROMPT_SETTLE_INITIAL_DELAY_MS = 800;
 const PROMPT_SETTLE_POLL_MS = 600;
 const PROMPT_SETTLE_MAX_MS = 20_000;
 const EVENT_STREAM_IDLE_GRACE_MS = 30_000;
-const AGENT_STATE_RECONCILE_MS = 15_000;
-const BASH_STATE_RECONCILE_MS = 1_000;
-const EVENT_STREAM_READY_TIMEOUT_MS = 60_000;
-const EVENT_STREAM_RECONNECT_DELAY_MS = 1_000;
 // Live `!command` output is buffered client-side for the pending bubble; keep
 // only the tail so a chatty command cannot grow the state unbounded.
-const PENDING_BASH_OUTPUT_CAP = 16_000;
 const SESSION_LEASE_RENEW_INTERVAL_MS = 30_000;
 // Retry temporary model-list failures without requiring a page refresh.
 const MODELS_RETRY_DELAYS_MS = [2_000, 5_000, 10_000];
@@ -483,6 +494,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setRetryInfo(next.retryInfo);
     setIsCompacting(next.isCompacting);
     setCompactResult(next.compactResult);
+    setCompactNotice(next.compactNotice);
     setSummarizationRetry(next.summarizationRetry);
   };
   // In-flight session reads, keyed by session id (or force:<id> for fresh reads).
@@ -1628,16 +1640,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (msg?.role === "user") break;
           if (msg?.role === "assistant") {
             dispatch({ type: "snapshot", message: msg });
-            if (msg.content.length > 0) setAgentPhase(null);
           } else if (msg) {
-            setAgentPhase(null);
+            applyClientState(reduceClientEvent(clientStateRef.current, event));
           }
         } else {
           const delta = event.assistantMessageEvent as ClientAssistantMessageEvent | undefined;
           if (delta) {
             dispatch({ type: "delta", event: delta });
             if (delta.type !== "toolcall_start" && delta.type !== "toolcall_delta") {
-              setAgentPhase(null);
+              applyClientState(reduceClientEvent(clientStateRef.current, event));
             }
           }
         }
@@ -1682,7 +1693,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           setMessages((prev) => [...prev, normalizeToolCalls(completed)]);
         }
         dispatch({ type: "end" });
-        setAgentPhase({ kind: "waiting_model" });
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         break;
       }
       case "tool_execution_start": {
@@ -1690,126 +1701,55 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // parent's card; listed here it would show as a top-level running tool,
         // and a call cut off by its script can end after the parent did.
         if (isNestedToolExecutionEvent(event)) break;
-        const id = event.toolCallId as string;
-        const name = event.toolName as string;
-        setAgentPhase((prev) => {
-          const tools = prev?.kind === "running_tools" ? [...prev.tools] : [];
-          if (!tools.some((t) => t.id === id)) tools.push({ id, name });
-          return { kind: "running_tools", tools };
-        });
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         break;
       }
       case "tool_execution_update": {
         if (isNestedToolExecutionEvent(event)) break;
-        const id = event.toolCallId as string;
-        const name = event.toolName as string;
-        const partialResult = event.partialResult as Partial<ToolResultMessage> | undefined;
-        const content = partialResult?.content;
-        // Live output for shells; for codemode, the calls its script has made so far.
-        if ((name === "bash" || name === "powershell" || name === CODEMODE_TOOL_NAME) && Array.isArray(content)) {
-          setActiveToolResults((prev) => {
-            const next = new Map(prev);
-            next.set(id, {
-              role: "toolResult",
-              toolCallId: id,
-              toolName: name,
-              content,
-              isError: partialResult?.isError,
-              details: partialResult?.details,
-            });
-            return next;
-          });
-        }
-        const progress = name === CODEMODE_TOOL_NAME
-          ? getCodemodeProgress(event.partialResult)
-          : getToolExecutionProgress(event.partialResult);
-        setAgentPhase((prev) => {
-          const tools = prev?.kind === "running_tools" ? [...prev.tools] : [];
-          const existing = tools.find((tool) => tool.id === id);
-          const updated = {
-            id,
-            name: name || existing?.name || "tool",
-            progress: progress ?? existing?.progress,
-          };
-          return {
-            kind: "running_tools",
-            tools: [...tools.filter((tool) => tool.id !== id), updated],
-          };
-        });
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         break;
       }
       case "tool_execution_end": {
         if (isNestedToolExecutionEvent(event)) break;
-        const id = event.toolCallId as string;
-        setActiveToolResults((prev) => {
-          if (!prev.has(id)) return prev;
-          const next = new Map(prev);
-          next.delete(id);
-          return next;
-        });
-        setAgentPhase((prev) => {
-          if (prev?.kind !== "running_tools") return prev;
-          const tools = prev.tools.filter((t) => t.id !== id);
-          if (tools.length === 0) return { kind: "waiting_model" };
-          return { kind: "running_tools", tools };
-        });
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         break;
       }
       case "queue_update":
-        setQueuedMessages({
-          steering: [...((event.steering as string[] | undefined) ?? [])],
-          followUp: [...((event.followUp as string[] | undefined) ?? [])],
-        });
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         break;
       case "auto_retry_start":
-        setRetryInfo({ attempt: event.attempt as number, maxAttempts: event.maxAttempts as number, errorMessage: event.errorMessage as string | undefined });
-        break;
       case "auto_retry_end":
-        setRetryInfo(null);
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         break;
       case "compaction_start":
-        setIsCompacting(true);
-        setCompactError(null);
-        setCompactNotice(null);
-        setCompactResult(null);
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         break;
       case "compaction_end":
-        setIsCompacting(false);
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         if (event.errorMessage) {
           reportCompactFailure(event.errorMessage as string);
         } else if (!event.aborted) {
-          setCompactResult(readCompactResult(event.result, (event.reason as string | undefined) ?? "auto"));
           if (sessionIdRef.current) loadSession(sessionIdRef.current);
         }
         // compaction_end.willRetry means the summary failed and the SDK will
         // retry generation; isCompacting visually ends here and the retry
         // countdown takes over via summarization_retry_scheduled.
-        if (!event.willRetry) setSummarizationRetry(null);
         break;
       case "summarization_retry_scheduled":
-        setSummarizationRetry({
-          attempt: event.attempt as number,
-          maxAttempts: event.maxAttempts as number,
-        });
+      case "summarization_retry_finished":
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         break;
       case "summarization_retry_attempt_start":
         // The scheduled counter already shows; the attempt itself is covered
         // by the compact indicator staying in its post-start visual state.
         break;
-      case "summarization_retry_finished":
-        setSummarizationRetry(null);
-        break;
       case "bash_execution_update": {
         if (!bashRunningRef.current) break;
-        const delta = typeof event.delta === "string" ? event.delta : "";
-        if (!delta) break;
-        setPendingBash((prev) => prev
-          ? { ...prev, output: (prev.output + delta).slice(-PENDING_BASH_OUTPUT_CAP) }
-          : prev);
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         break;
       }
       case "thinking_level_changed":
-        setLiveThinkingLevel(asConcreteThinkingLevel(event.level as string));
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         break;
       case "session_info_changed":
         // Renames from other windows/extensions arrive here; the server bumps
@@ -1830,7 +1770,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         handleExtensionUiRequest(event as ExtensionUiRequest);
         break;
       case "extension_ui_closed":
-        setExtensionDialogs((queue) => removeExtensionUiRequest(queue, event.id as string));
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         break;
       case "session_replaced":
         // An extension command called ctx.newSession / fork / switchSession: the
@@ -1962,7 +1902,24 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // missed may still have a real run active for the same session, so keep
       // its SSE connection until server state says the wrapper is idle.
       if (sentSessionId) {
-        void reconcileAgentState(sentSessionId);
+        void reconcileAgentState(sentSessionId, {
+          agentRunning: agentRunningRef.current,
+          agentRunningRef,
+          sdkAgentActiveRef,
+          rpcPromptPendingRef,
+          sessionIdRef,
+          sessionGenerationRef,
+          promptRunIdRef,
+          syncLiveModel,
+          setContextUsage,
+          setIsCompacting,
+          setQueuedMessages,
+          seedStreamingSnapshot,
+          setSystemPrompt,
+          setExtensionStatuses,
+          setExtensionWidgets,
+          finishPromptWithoutStream,
+        });
         return;
       }
       agentRunningRef.current = false;

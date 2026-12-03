@@ -11,6 +11,8 @@ const chatInputSource = await jitiSource(new URL("../components/ChatInput.tsx", 
 const messageViewSource = await jitiSource(new URL("../components/MessageView.tsx", import.meta.url));
 const appShellSource = await jitiSource(new URL("../components/AppShell.tsx", import.meta.url));
 const sessionCommandsSource = await jitiSource(new URL("../lib/pi/session-commands.ts", import.meta.url));
+const clientStateSource = await jitiSource(new URL("../lib/session/client-state.ts", import.meta.url));
+const transportSource = await jitiSource(new URL("../lib/session/transport.ts", import.meta.url));
 
 test("keeps the session event stream open through the idle grace window", () => {
   const finishSource = source.slice(
@@ -56,7 +58,7 @@ test("keeps the session event stream open through the idle grace window", () => 
   assert.match(promptDoneSource, /scheduleEventStreamClose\(sid\)/);
   assert.match(sendSource, /const definitivelyRejected = !promptRequestStarted/);
   assert.match(sendSource, /if \(!definitivelyRejected && sentSessionId\) \{[\s\S]*?waitForPromptSettlement/);
-  assert.match(sendSource, /restoreSubmission\(message, images, composerDraftKey\);[\s\S]*?if \(sentSessionId\) \{[\s\S]*?reconcileAgentState\(sentSessionId\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?closeEvents\(\)/);
+  assert.match(sendSource, /restoreSubmission\(message, images, composerDraftKey\);[\s\S]*?if \(sentSessionId\) \{[\s\S]*?reconcileAgentState\(sentSessionId, \{[\s\S]*?return;[\s\S]*?\}[\s\S]*?closeEvents\(\)/);
   assert.doesNotMatch(
     sendSource,
     /rpcPromptPendingRef\.current = false;\s*agentRunningRef\.current = false;\s*closeEvents\(\)/,
@@ -395,7 +397,7 @@ test("delegates event stream readiness and hides an empty agent phase", () => {
 });
 
 test("uses one absolute agent-readiness deadline instead of a five-second transport deadline", () => {
-  assert.match(source, /EVENT_STREAM_READY_TIMEOUT_MS = 60_000/);
+  assert.match(transportSource, /EVENT_STREAM_READY_TIMEOUT_MS = 60_000/);
   assert.doesNotMatch(source, /EVENT_STREAM_OPEN_TIMEOUT_MS/);
 });
 
@@ -509,44 +511,42 @@ test("restoring a running session does not clear an SSE snapshot", () => {
 });
 
 test("shows the latest streamed tool execution progress in the running phase", () => {
-  const updateSource = source.slice(
-    source.indexOf('case "tool_execution_update"'),
-    source.indexOf('case "tool_execution_end"'),
+  const updateSource = clientStateSource.slice(
+    clientStateSource.indexOf('case "tool_execution_update"'),
+    clientStateSource.indexOf('case "queue_update"'),
   );
-
-  assert.match(updateSource, /getToolExecutionProgress\(event\.partialResult\)/);
   assert.match(updateSource, /tools: \[\.\.\.tools\.filter\([\s\S]*?, updated\]/);
   assert.match(phaseLabelSource, /if \(latest\?\.progress\)/);
   assert.match(phaseLabelSource, /chat\.runningNamedTool[\s\S]*latest\.progress/);
 });
 
 test("reconnects active shell output to its streaming tool call", () => {
-  const updateSource = source.slice(
-    source.indexOf('case "tool_execution_update"'),
-    source.indexOf('case "tool_execution_end"'),
+  const updateSource = clientStateSource.slice(
+    clientStateSource.indexOf('case "tool_execution_update"'),
+    clientStateSource.indexOf('case "tool_execution_end"'),
   );
-  const endSource = source.slice(
-    source.indexOf('case "tool_execution_end"'),
-    source.indexOf('case "queue_update"'),
+  const endSource = clientStateSource.slice(
+    clientStateSource.indexOf('case "tool_execution_end"'),
+    clientStateSource.indexOf('case "queue_update"'),
   );
 
   assert.match(updateSource, /name === "bash" \|\| name === "powershell" \|\| name === CODEMODE_TOOL_NAME/);
-  assert.match(updateSource, /setActiveToolResults/);
+  assert.match(updateSource, /nextResults\.set\(id, \{/);
   assert.match(updateSource, /content,/);
-  assert.match(endSource, /setActiveToolResults[\s\S]*next\.delete\(id\)/);
+  assert.match(endSource, /nextResults = new Map[\s\S]*?nextResults\.delete\(id\)/);
   assert.match(chatWindowSource, /const map = new Map\(activeToolResults\)/);
   assert.match(chatWindowSource, /<MessageView message=\{streamState\.streamingMessage as AgentMessage\} toolResults=\{toolResultsMap\}/);
 });
 
 test("reports a running script's newest call as its progress", () => {
-  const updateSource = source.slice(
-    source.indexOf('case "tool_execution_update"'),
-    source.indexOf('case "tool_execution_end"'),
+  const updateSource = clientStateSource.slice(
+    clientStateSource.indexOf('case "tool_execution_update"'),
+    clientStateSource.indexOf('case "tool_execution_end"'),
   );
   // A codemode snapshot has no text content, so the generic progress would stay empty.
   assert.match(
     updateSource,
-    /name === CODEMODE_TOOL_NAME\s*\? getCodemodeProgress\(event\.partialResult\)\s*: getToolExecutionProgress\(event\.partialResult\)/,
+    /name === CODEMODE_TOOL_NAME\s*\? getCodemodeProgress\(partialResult\)\s*: getToolExecutionProgress\(partialResult\)/,
   );
 });
 
@@ -561,7 +561,7 @@ test("keeps calls a tool made itself out of the running tools", () => {
     const caseSource = source.slice(source.indexOf(from), source.indexOf(to));
     const guard = caseSource.indexOf("if (isNestedToolExecutionEvent(event)) break;");
     assert.notEqual(guard, -1, `${from} must skip nested tool events`);
-    assert.ok(guard < caseSource.indexOf("const id = event.toolCallId"), `${from} must skip them before using the id`);
+    assert.ok(guard < caseSource.indexOf("applyClientState"), `${from} must skip them before dispatching`);
   }
   assert.match(source, /import \{ isNestedToolExecutionEvent, isSystemMessageEvent \} from "@\/lib\/agent-event-wire";/);
 });
@@ -615,7 +615,7 @@ test("queues extension dialogs and custom panels by request id instead of sharin
     /case "custom":\s+setExtensionCustomUis\(\(queue\) => request\.closed\s+\? removeExtensionUiRequest\(queue, request\.id\)\s+: upsertExtensionUiRequest\(queue, request\)\)/,
   );
   assert.match(respondSource, /setExtensionDialogs\(\(queue\) => removeExtensionUiRequest\(queue, request\.id\)\)/);
-  assert.match(closedSource, /setExtensionDialogs\(\(queue\) => removeExtensionUiRequest\(queue, event\.id as string\)\)/);
+  assert.match(clientStateSource, /extensionDialogs: state\.extensionDialogs\.filter[\s\S]*?extensionCustomUis: state\.extensionCustomUis\.filter/);
   // The hook keeps exposing what is on screen under the old names, plus how many wait behind it.
   assert.match(source, /const extensionDialog = extensionDialogs\[0\] \?\? null;/);
   assert.match(source, /const waitingExtensionDialogCount = Math\.max\(0, extensionDialogs\.length - 1\);/);

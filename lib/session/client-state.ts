@@ -1,5 +1,7 @@
-import type { AgentMessage } from "../pi-types";
-import type { ToolResultMessage } from "../message-view";
+import type { PiAgentMessage } from "../pi-types";
+import type { ToolResultMessage } from "../types";
+import { CODEMODE_TOOL_NAME, getCodemodeProgress } from "../codemode-view";
+import { getToolExecutionProgress } from "../tool-execution-progress";
 
 /**
  * Client session state machine (stage REQ-02 steps 2-3 of
@@ -56,6 +58,7 @@ export interface ClientSessionState {
   retryInfo: RetryInfo | null;
   isCompacting: boolean;
   compactError: string | null;
+  compactNotice: string | null;
   compactResult: CompactResultInfo | null;
   summarizationRetry: SummarizationRetry | null;
   pendingBash: PendingBashState | null;
@@ -64,10 +67,12 @@ export interface ClientSessionState {
   extensionDialogs: ExtensionUiRequest[];
   extensionCustomUis: ExtensionUiRequest[];
   activeToolResults: Map<string, ToolResultMessage>;
-  messages: AgentMessage[];
+  messages: PiAgentMessage[];
   rpcPromptPending: boolean;
   optimisticUserMessageKey: string | null;
 }
+
+export const PENDING_BASH_OUTPUT_CAP = 16_000;
 
 export const INITIAL_CLIENT_STATE: ClientSessionState = {
   agentRunning: false,
@@ -76,6 +81,7 @@ export const INITIAL_CLIENT_STATE: ClientSessionState = {
   retryInfo: null,
   isCompacting: false,
   compactError: null,
+  compactNotice: null,
   compactResult: null,
   summarizationRetry: null,
   pendingBash: null,
@@ -142,6 +148,39 @@ export function reduceClientEvent(state: ClientSessionState, event: ClientEvent)
       const tools = prevTools.some((t) => t.id === id) ? prevTools : [...prevTools, { id, name }];
       return { ...state, agentPhase: { kind: "running_tools", tools } };
     }
+    case "tool_execution_update": {
+      const id = String(event.toolCallId ?? "");
+      const name = String(event.toolName ?? "");
+      const partialResult = event.partialResult as
+        | { content?: unknown; isError?: boolean; details?: unknown }
+        | undefined;
+      const nextResults = new Map(state.activeToolResults);
+      if ((name === "bash" || name === "powershell" || name === CODEMODE_TOOL_NAME) && Array.isArray(partialResult?.content)) {
+        nextResults.set(id, {
+          role: "toolResult",
+          toolCallId: id,
+          toolName: name,
+          content: partialResult.content,
+          isError: partialResult.isError,
+          details: partialResult.details,
+        });
+      }
+      const tools = state.agentPhase?.kind === "running_tools" ? state.agentPhase.tools : [];
+      const existing = tools.find((tool) => tool.id === id);
+      const progress = name === CODEMODE_TOOL_NAME
+        ? getCodemodeProgress(partialResult)
+        : getToolExecutionProgress(partialResult);
+      const updated = {
+        id,
+        name: name || existing?.name || "tool",
+        progress: progress ?? existing?.progress,
+      };
+      return {
+        ...state,
+        activeToolResults: nextResults,
+        agentPhase: { kind: "running_tools", tools: [...tools.filter((tool) => tool.id !== id), updated] },
+      };
+    }
     case "tool_execution_end": {
       const id = String(event.toolCallId ?? "");
       const nextResults = new Map(state.activeToolResults);
@@ -176,9 +215,18 @@ export function reduceClientEvent(state: ClientSessionState, event: ClientEvent)
     case "auto_retry_end":
       return { ...state, retryInfo: null };
     case "compaction_start":
-      return { ...state, isCompacting: true, compactError: null, compactResult: null };
+      return { ...state, isCompacting: true, compactError: null, compactNotice: null, compactResult: null };
     case "compaction_end": {
       const next: ClientSessionState = { ...state, isCompacting: false };
+      const result = event.result as { tokensBefore?: number; estimatedTokensAfter?: number } | undefined;
+      if (!event.errorMessage && !event.aborted && result
+        && typeof result.tokensBefore === "number" && typeof result.estimatedTokensAfter === "number") {
+        next.compactResult = {
+          reason: (event.reason as string) ?? "auto",
+          tokensBefore: result.tokensBefore,
+          estimatedTokensAfter: result.estimatedTokensAfter,
+        };
+      }
       if (!event.willRetry) next.summarizationRetry = null;
       return next;
     }
@@ -200,7 +248,7 @@ export function reduceClientEvent(state: ClientSessionState, event: ClientEvent)
         ...state,
         pendingBash: {
           ...state.pendingBash,
-          output: (state.pendingBash.output + delta).slice(-16_000),
+          output: (state.pendingBash.output + delta).slice(-PENDING_BASH_OUTPUT_CAP),
         },
       };
     }
@@ -212,33 +260,6 @@ export function reduceClientEvent(state: ClientSessionState, event: ClientEvent)
         ...state,
         extensionDialogs: state.extensionDialogs.filter((q) => q.id !== id),
         extensionCustomUis: state.extensionCustomUis.filter((q) => q.id !== id),
-      };
-    }
-    case "tool_execution_update": {
-      const id = String(event.toolCallId ?? "");
-      const name = String(event.toolName ?? "");
-      const nextResults = new Map(state.activeToolResults);
-      if ((name === "bash" || name === "powershell" || name === "codemode") && Array.isArray(event.partialResult?.content)) {
-        nextResults.set(id, {
-          role: "toolResult",
-          toolCallId: id,
-          toolName: name,
-          content: event.partialResult.content,
-          isError: event.partialResult.isError,
-          details: event.partialResult.details,
-        });
-      }
-      const prevTools = state.agentPhase?.kind === "running_tools" ? state.agentPhase.tools : [];
-      const existing = prevTools.find((tool) => tool.id === id);
-      const tools = [...prevTools.filter((tool) => tool.id !== id), {
-        id,
-        name: name || existing?.name || "tool",
-        progress: existing?.progress,
-      }];
-      return {
-        ...state,
-        activeToolResults: nextResults,
-        agentPhase: { kind: "running_tools", tools },
       };
     }
     case "entry_appended":

@@ -1,7 +1,12 @@
 import { useEffect, useRef } from "react";
 import type { AgentEvent } from "./wrapper";
-import type { AgentStateResponse } from "../pi-types";
-import { EVENT_STREAM_RECONNECT_DELAY_MS, EVENT_STREAM_READY_TIMEOUT_MS } from "./state";
+import type { AgentStateResponse } from "../pi/session-commands";
+
+/** Transport tuning (was hook-local until stage REQ-02 moved it here). */
+export const EVENT_STREAM_READY_TIMEOUT_MS = 60_000;
+export const AGENT_STATE_RECONCILE_MS = 15_000;
+export const BASH_STATE_RECONCILE_MS = 1_000;
+export const EVENT_STREAM_RECONNECT_DELAY_MS = 1_000;
 
 /**
  * Session transport layer (stage REQ-02 step 1 of
@@ -52,18 +57,18 @@ export interface AgentStatePollingDeps {
   agentRunningRef: { current: boolean };
   sdkAgentActiveRef: { current: boolean };
   rpcPromptPendingRef: { current: boolean };
-  sessionIdRef: { current: string | null };
-  sessionGenerationRef: { current: number };
-  promptRunIdRef: { current: string | null };
+  sessionIdRef: { current: unknown };
+  sessionGenerationRef: { current: unknown };
+  promptRunIdRef: { current: unknown };
   syncLiveModel: (state: AgentStateResponse | undefined) => void;
-  setContextUsage: (value: unknown) => void;
+  setContextUsage: (value: any) => void;
   setIsCompacting: (value: boolean) => void;
-  setQueuedMessages: (value: unknown) => void;
+  setQueuedMessages: (value: any) => void;
   seedStreamingSnapshot: (message: unknown) => void;
-  setSystemPrompt: (value: unknown) => void;
-  setExtensionStatuses: (value: unknown) => void;
-  setExtensionWidgets: (value: unknown) => void;
-  finishPromptWithoutStream: (sid: string, runId: string | null) => Promise<void>;
+  setSystemPrompt: (value: any) => void;
+  setExtensionStatuses: (value: any) => void;
+  setExtensionWidgets: (value: any) => void;
+  finishPromptWithoutStream: (sid?: string | null, runId?: number) => Promise<void>;
 }
 
 /** Immediate reconciliation entry point (the send path calls this right after
@@ -81,7 +86,7 @@ export function useAgentStatePolling(deps: AgentStatePollingDeps): void {
     if (!deps.agentRunning) return;
     const reconcile = () => {
       const sid = deps.sessionIdRef.current;
-      if (sid) void reconcileAgentState(sid, deps);
+      if (sid) void reconcileAgentState(sid as string, deps);
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") reconcile();
@@ -102,7 +107,7 @@ async function reconcileOnce(sid: string, deps: AgentStatePollingDeps): Promise<
   const sessionGeneration = deps.sessionGenerationRef.current;
   const runId = deps.promptRunIdRef.current;
   try {
-    const res = await fetch(`/api/agent/${encodeURIComponent(sid)}`);
+    const res = await fetch(`/api/agent/${encodeURIComponent(String(sid))}`);
     if (!res.ok) return;
     const data = await res.json() as { running?: boolean; state?: AgentStateResponse };
     if (
@@ -129,7 +134,7 @@ async function reconcileOnce(sid: string, deps: AgentStatePollingDeps): Promise<
       if (state.extensionStatuses !== undefined) deps.setExtensionStatuses(state.extensionStatuses ?? []);
       if (state.extensionWidgets !== undefined) deps.setExtensionWidgets(state.extensionWidgets ?? []);
     }
-    await deps.finishPromptWithoutStream(sid, runId);
+    await deps.finishPromptWithoutStream(sid, runId as number | undefined);
   } catch {
     // Network still down — the next poll / visibility / online tick retries.
   }
