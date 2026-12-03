@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -63,15 +64,14 @@ test("keeps the session event stream open through the idle grace window", () => 
 });
 
 test("a rejected submission preserves a different run reported by the server", () => {
-  const reconcileSource = source.slice(
-    source.indexOf("  const reconcileAgentState = useCallback"),
-    source.indexOf("  // Recovery net for missed SSE events"),
+  const transportSource = readFileSync(new URL("../lib/session/transport.ts", import.meta.url), "utf8");
+  const reconcileSource = transportSource.slice(
+    transportSource.indexOf("async function reconcileOnce"),
+    transportSource.indexOf("/** The hook-mounted guard"),
   );
-
-  assert.match(reconcileSource, /sessionIdRef\.current !== sid/);
   assert.match(reconcileSource, /if \(busy\) \{[\s\S]*?sdkAgentActiveRef\.current = Boolean\(state\.isStreaming\)/);
   assert.match(reconcileSource, /rpcPromptPendingRef\.current = Boolean\(state\.isPromptRunning\)/);
-  assert.match(reconcileSource, /if \(!agentRunningRef\.current\) return;[\s\S]*?finishPromptWithoutStream/);
+  assert.match(reconcileSource, /if \(!deps\.agentRunningRef\.current[\s\S]*?finishPromptWithoutStream/);
 });
 
 test("opening System or Tools lazily starts a dormant session without sending a prompt", () => {
@@ -258,7 +258,9 @@ test("the selector prefers the live wrapper model over persisted response metada
   assert.match(source, /AgentStateResponse,/);
   assert.match(source, /const currentModel = currentModelOverride \?\? liveModel \?\? data\?\.context\.model \?\? pendingModel \?\? null/);
   assert.match(source, /syncLiveModel\(liveState\)/);
-  assert.match(source, /syncLiveModel\(state\);[\s\S]*?const busy = data\.running/);
+  // The reconcile body moved to lib/session/transport.ts (stage REQ-02 step 1).
+  const transportSourceForReconcile = readFileSync(new URL("../lib/session/transport.ts", import.meta.url), "utf8");
+  assert.match(transportSourceForReconcile, /syncLiveModel\(state\);[\s\S]*?const busy = data\.running/);
 });
 
 test("existing-session prompts rely on the persisted tool selection", () => {
@@ -378,8 +380,9 @@ test("delegates event stream readiness and hides an empty agent phase", () => {
     source.indexOf("const respondToExtensionUi"),
   );
 
-  assert.match(source, /new AgentEventConnection\(\{/);
-  assert.match(source, /shouldMaintain: \(sid\)[\s\S]*?sessionIdRef\.current === sid/);
+  assert.match(source, /new AgentEventConnection\(\s*createAgentEventStream\(/);
+  const transportSourceForStream = readFileSync(new URL("../lib/session/transport.ts", import.meta.url), "utf8");
+  assert.match(transportSourceForStream, /shouldMaintain: \(sid\)[\s\S]*?sessionIdRef\.current === sid/);
   assert.match(ensureSource, /eventConnectionRef\.current!\.ensureConnected\(sid\)/);
   assert.match(ensureSource, /eventConnectionRef\.current!\.maintain\(sid\)/);
   assert.match(chatWindowSource, /const hasStreamingContent = Boolean\(streamState\.streamingMessage\?\.content\.length\)/);

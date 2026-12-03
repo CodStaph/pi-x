@@ -470,7 +470,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const optimisticUserMessageKeyRef = useRef<string | null>(null);
   const modelSwitchPendingRef = useRef(false);
   const draftKeyAliasesRef = useRef(new Map<string, string>());
-  const sessionHookMountedRef = useRef(true);
+  const sessionHookMountedRef = useSessionHookMounted();
   // In-flight session reads, keyed by session id (or force:<id> for fresh reads).
   const loadFlightsRef = useRef(new Map<string, Promise<unknown>>());
   // Latest settled view state, readable from the unmount cleanup without
@@ -491,24 +491,19 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   hasEarlierMessagesRef.current = hasEarlierMessages;
 
   if (!eventConnectionRef.current) {
-    eventConnectionRef.current = new AgentEventConnection({
-      createSource: (sid) => new EventSource(`/api/agent/${encodeURIComponent(sid)}/events`),
-      onEvent: (event) => handleAgentEventRef.current?.(event as AgentEvent),
-      shouldMaintain: (sid) => (
-        sessionHookMountedRef.current
-        && sessionIdRef.current === sid
-        && (
-          agentRunningRef.current
-          || eventStreamGraceActiveRef.current
-          || sessionPropIdRef.current === sid
-        )
-      ),
-      readinessTimeoutMs: EVENT_STREAM_READY_TIMEOUT_MS,
-      reconnectDelayMs: EVENT_STREAM_RECONNECT_DELAY_MS,
-      onUnexpectedError: (error) => {
-        console.error("Failed to maintain the agent event stream:", error);
-      },
-    });
+    eventConnectionRef.current = new AgentEventConnection(
+      createAgentEventStream({
+        sessionHookMountedRef,
+        sessionIdRef,
+        agentRunningRef,
+        eventStreamGraceActiveRef,
+        sessionPropIdRef,
+        handleAgentEventRef: { current: (event) => handleAgentEventRef.current?.(event as AgentEvent) },
+        onUnexpectedError: (error) => {
+          console.error("Failed to maintain the agent event stream:", error);
+        },
+      }),
+    );
   }
 
   const setToolPresetState = opts.setToolPreset ?? setToolPreset;
@@ -1478,84 +1473,24 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, [loadSession, syncLiveModel]);
 
-  // Reconcile client streaming state with the server. When SSE events are
-  // missed (network drop, mobile tab backgrounded, half-open connection),
-  // agent_end never arrives and the UI stays in streaming state forever.
-  // If the server reports idle while we still think it's running, finish
-  // through the same settlement path used by non-streaming prompts.
-  const reconcileAgentState = useCallback(async (sid: string) => {
-    if (!agentRunningRef.current || sessionIdRef.current !== sid) return;
-    const sessionGeneration = sessionGenerationRef.current;
-    const runId = promptRunIdRef.current;
-    try {
-      const res = await fetch(`/api/agent/${encodeURIComponent(sid)}`);
-      if (!res.ok) return;
-      const data = await res.json() as { running?: boolean; state?: AgentStateResponse };
-      // A slow response can straddle a run boundary (previous run finished
-      // and the user already started the next one while this request was in
-      // flight) — everything in it is stale, drop it.
-      if (
-        sessionIdRef.current !== sid
-        || sessionGenerationRef.current !== sessionGeneration
-        || promptRunIdRef.current !== runId
-      ) return;
-      const state = data.state;
-      syncLiveModel(state);
-      // Usage advances between tool calls while the logical prompt is still busy.
-      // Sync before the busy return so the ring and stats panel follow the run.
-      if (state?.contextUsage !== undefined) setContextUsage(state.contextUsage ?? null);
-      // Mirror compaction state unconditionally: a missed compaction_end
-      // would otherwise leave the "Stop compaction" UI stuck. No state
-      // (wrapper destroyed) means nothing is compacting.
-      setIsCompacting(state?.isCompacting ?? false);
-      setQueuedMessages(normalizeQueuedMessages(state?.queuedMessages));
-      const busy = data.running && state
-        && (state.isStreaming || state.isPromptRunning || state.isCompacting);
-      if (busy) {
-        sdkAgentActiveRef.current = Boolean(state.isStreaming);
-        rpcPromptPendingRef.current = Boolean(state.isPromptRunning);
-        if (state.isStreaming) seedStreamingSnapshot(state.streamingMessage);
-        return;
-      }
-      if (!agentRunningRef.current) return;
-      if (state) {
-        if (state.systemPrompt !== undefined) setSystemPrompt(state.systemPrompt ?? null);
-        if (state.extensionStatuses !== undefined) setExtensionStatuses(state.extensionStatuses ?? []);
-        if (state.extensionWidgets !== undefined) setExtensionWidgets(state.extensionWidgets ?? []);
-      }
-      await finishPromptWithoutStream(sid, runId);
-    } catch {
-      // Network still down — the next poll / visibility / online tick retries.
-    }
-  }, [finishPromptWithoutStream, seedStreamingSnapshot, syncLiveModel]);
-
-  // Recovery net for missed SSE events: while the agent is running, verify
-  // against the server periodically and whenever the tab returns to the
-  // foreground or the network comes back.
-  useEffect(() => {
-    if (!agentRunning) return;
-    const reconcile = () => {
-      // Read the ref on every tick: for brand-new sessions the id is
-      // assigned only after ensure_session returns.
-      const sid = sessionIdRef.current;
-      if (sid) void reconcileAgentState(sid);
-    };
-    const onVisible = () => {
-      if (document.visibilityState === "visible") reconcile();
-    };
-    const interval = setInterval(reconcile, AGENT_STATE_RECONCILE_MS);
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("online", reconcile);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("online", reconcile);
-    };
-  }, [agentRunning, reconcileAgentState]);
-
-  useEffect(() => {
-    agentRunningRef.current = agentRunning;
-  }, [agentRunning]);
+  useAgentStatePolling({
+    agentRunning,
+    agentRunningRef,
+    sdkAgentActiveRef,
+    rpcPromptPendingRef,
+    sessionIdRef,
+    sessionGenerationRef,
+    promptRunIdRef,
+    syncLiveModel,
+    setContextUsage,
+    setIsCompacting,
+    setQueuedMessages,
+    seedStreamingSnapshot,
+    setSystemPrompt,
+    setExtensionStatuses,
+    setExtensionWidgets,
+    finishPromptWithoutStream,
+  });
 
   const handleAgentEvent = useCallback((event: AgentEvent) => {
     switch (event.type) {
