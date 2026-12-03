@@ -1,0 +1,1524 @@
+{
+  "version": 1,
+  "repository": "pi-web (fork of agegr/pi-web)",
+  "purpose": "Phase 0 golden set for the context-retrieval work (docs/agents/context-retrieval.md). Tasks are drawn from this fork's own documented features and defects, each annotated with the files a competent implementation must reach. Used to measure Recall@5 of the deterministic retriever before anything is injected into an agent prompt.",
+  "tasks": [
+    {
+      "id": "fork-css-layer",
+      "kind": "bug-fix",
+      "prompt": "A fork-only style change fails the CSS baseline test, which insists that two upstream stylesheets stay byte-identical. Where may fork CSS live, and which script enforces the boundary?",
+      "keyFiles": [
+        "app/native-theme.css"
+      ],
+      "relatedTests": [
+        "scripts/upstream-css-baseline.test.mjs"
+      ],
+      "distractors": [
+        "app/settings.css",
+        "app/layout.tsx"
+      ],
+      "supportingFiles": [
+        "app/globals.css",
+        "scripts/upstream-css-baseline.mjs",
+        "docs/native-theme.md"
+      ]
+    },
+    {
+      "id": "desktop-build-env-poison",
+      "kind": "bug-fix",
+      "prompt": "Running next build from the Pi desktop app's shell dies with `TypeError: generate is not a function`, while a dev server started earlier keeps working. Why?",
+      "keyFiles": [
+        "scripts/prepare-desktop.mjs"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "app/layout.tsx",
+        "lib/desktop-native.ts"
+      ],
+      "supportingFiles": [
+        "next.config.ts",
+        "package.json"
+      ]
+    },
+    {
+      "id": "new-session-missing-from-sidebar",
+      "kind": "bug-fix",
+      "prompt": "A chat started seconds ago does not appear in the sidebar until the first assistant reply lands. Where is the session list built, and where does the live in-process row come from?",
+      "keyFiles": [
+        "lib/session-reader.ts"
+      ],
+      "relatedTests": [
+        "lib/session-reader.test.mjs"
+      ],
+      "distractors": [
+        "lib/session-scan.ts",
+        "components/SessionSidebar.tsx"
+      ],
+      "supportingFiles": [
+        "app/api/sessions/route.ts",
+        "lib/session-list-scanner.ts",
+        "lib/rpc-manager.ts"
+      ]
+    },
+    {
+      "id": "running-state-cross-window",
+      "kind": "bug-fix",
+      "prompt": "A run started in one window leaves another window's sidebar showing the session as idle until a reload.",
+      "keyFiles": [
+        "lib/rpc-manager.ts"
+      ],
+      "relatedTests": [
+        "app/api/agent/running-events.test.mjs"
+      ],
+      "distractors": [
+        "lib/session-liveness.ts",
+        "hooks/useAgentSession.ts"
+      ],
+      "supportingFiles": [
+        "app/api/agent/running/events/route.ts",
+        "components/SessionSidebar.tsx",
+        "lib/agent-event-wire.ts"
+      ]
+    },
+    {
+      "id": "enabled-models-provider-glob",
+      "kind": "bug-fix",
+      "prompt": "Switching one model off in the Models panel disabled 15 of a provider's 71 models instead of writing a pattern that scopes that provider. What resolves enabledModels patterns, and what writes them?",
+      "keyFiles": [
+        "lib/enabled-models.ts"
+      ],
+      "relatedTests": [
+        "lib/enabled-models.test.mjs",
+        "lib/model-scope.test.mjs"
+      ],
+      "distractors": [
+        "components/ModelsConfig.tsx",
+        "app/api/models/route.ts"
+      ],
+      "supportingFiles": [
+        "lib/model-scope.ts",
+        "app/api/models/enabled/route.ts",
+        "docs/adr/0004-enabled-models-toggles.md"
+      ]
+    },
+    {
+      "id": "enabled-models-rename-resync",
+      "kind": "bug-fix",
+      "prompt": "After renaming a model in models.json the stored enabledModels entry still names the old id, so pi treats the scope as empty and enables every model. Where should the rename be repaired?",
+      "keyFiles": [
+        "lib/enabled-models-runtime.ts"
+      ],
+      "relatedTests": [
+        "lib/enabled-models-runtime.test.mjs"
+      ],
+      "distractors": [
+        "app/api/models/enabled/route.ts",
+        "lib/model-scope-warnings.ts"
+      ],
+      "supportingFiles": [
+        "lib/enabled-models.ts",
+        "components/ModelsConfig.tsx",
+        "app/api/models-config/route.ts"
+      ]
+    },
+    {
+      "id": "mcp-server-never-connects",
+      "kind": "bug-fix",
+      "prompt": "A server configured in ~/.pi/agent/mcp.json never connects in a chat, although Settings › MCP lists it. Trace where a session registers and connects MCP servers.",
+      "keyFiles": [
+        "lib/mcp-host.ts"
+      ],
+      "relatedTests": [
+        "lib/mcp-host.test.mjs"
+      ],
+      "distractors": [
+        "lib/mcp-config-read.ts",
+        "lib/mcp-config-key.ts"
+      ],
+      "supportingFiles": [
+        "lib/mcp-transport.ts",
+        "lib/builtin-extensions.ts",
+        "lib/mcp-status.ts"
+      ]
+    },
+    {
+      "id": "mcp-settings-must-not-execute",
+      "kind": "review",
+      "prompt": "Review that merely opening Settings › MCP or listing servers can never start a server, connect to one or run a !command entry.",
+      "keyFiles": [
+        "app/api/mcp/route.ts"
+      ],
+      "relatedTests": [
+        "app/api/mcp/route.test.mjs"
+      ],
+      "distractors": [
+        "lib/mcp-host.ts",
+        "lib/mcp-transport.ts"
+      ],
+      "supportingFiles": [
+        "lib/mcp-config-read.ts",
+        "lib/mcp-test.ts",
+        "components/McpConfig.tsx"
+      ]
+    },
+    {
+      "id": "mcp-oauth-sign-in",
+      "kind": "feature",
+      "prompt": "Add OAuth sign-in for a remote MCP server from the settings panel, with the redirect flow and a paste-code fallback.",
+      "keyFiles": [
+        "lib/mcp-sign-in.ts"
+      ],
+      "relatedTests": [
+        "lib/mcp-sign-in.test.mjs"
+      ],
+      "distractors": [
+        "lib/mcp-sign-out.ts",
+        "app/api/auth/login/[provider]/route.ts"
+      ],
+      "supportingFiles": [
+        "app/api/mcp/sign-in/route.ts",
+        "components/McpSignIn.tsx",
+        "lib/mcp-transport.ts"
+      ]
+    },
+    {
+      "id": "subagent-notification-prefix",
+      "kind": "bug-fix",
+      "prompt": "After an auto-compaction pass, a background subagent's completion report was filed as the user's goal. Why, and where is the report text built?",
+      "keyFiles": [
+        "lib/subagents.ts"
+      ],
+      "relatedTests": [
+        "lib/subagents.test.mjs"
+      ],
+      "distractors": [
+        "lib/subagent-queue.ts",
+        "lib/subagent-input.ts"
+      ],
+      "supportingFiles": [
+        "lib/subagent-runtime.ts",
+        "lib/subagent-prompt.ts",
+        "docs/adr/0003-built-in-subagent-toggle.md"
+      ]
+    },
+    {
+      "id": "builtin-profile-disable",
+      "kind": "feature",
+      "prompt": "Add a per-profile switch so the built-in explore subagent can be turned off while general-purpose stays available.",
+      "keyFiles": [
+        "lib/subagents.ts"
+      ],
+      "relatedTests": [
+        "lib/subagent-settings.test.mjs"
+      ],
+      "distractors": [
+        "lib/subagent-profile-precedence.ts",
+        "lib/subagent-extension.ts"
+      ],
+      "supportingFiles": [
+        "lib/subagent-settings.ts",
+        "app/api/subagents/profiles/route.ts",
+        "components/AgentsConfig.tsx",
+        "docs/adr/0005-built-in-subagent-disable.md"
+      ]
+    },
+    {
+      "id": "chat-only-exact-prompt",
+      "kind": "explain",
+      "prompt": "Explain how a Chat-only session ends up with an exact replacement system prompt while exposing no tools to the model.",
+      "keyFiles": [
+        "lib/exact-system-prompt.ts"
+      ],
+      "relatedTests": [
+        "lib/chat-only.test.mjs"
+      ],
+      "distractors": [
+        "lib/tool-preset-preference.ts",
+        "lib/artifact-guide-extension.ts"
+      ],
+      "supportingFiles": [
+        "lib/chat-only.ts",
+        "lib/rpc-manager.ts",
+        "lib/tool-presets.ts",
+        "docs/adr/0002-chat-only-tool-selection.md"
+      ]
+    },
+    {
+      "id": "tool-preset-memory",
+      "kind": "feature",
+      "prompt": "A new chat should start with the tool preset the user picked last time, and an existing chat should still report its own preset.",
+      "keyFiles": [
+        "lib/tool-preset-preference.ts"
+      ],
+      "relatedTests": [
+        "lib/session-tool-selection.test.mjs",
+        "lib/tool-presets.test.mjs"
+      ],
+      "distractors": [
+        "lib/chat-only.ts",
+        "components/ChatInput.tsx"
+      ],
+      "supportingFiles": [
+        "lib/session-tool-selection.ts",
+        "lib/tool-presets.ts",
+        "app/api/agent/new/route.ts"
+      ]
+    },
+    {
+      "id": "bash-live-output",
+      "kind": "feature",
+      "prompt": "`!git status` output only appears once the command finishes. Make it stream into the bubble while the command runs.",
+      "keyFiles": [
+        "hooks/useAgentSession.ts"
+      ],
+      "relatedTests": [
+        "lib/bash-output.test.mjs"
+      ],
+      "distractors": [
+        "lib/tool-presets.ts",
+        "components/ChatInput.tsx"
+      ],
+      "supportingFiles": [
+        "lib/bash-output.ts",
+        "components/MessageView.tsx",
+        "lib/pi/events.ts"
+      ]
+    },
+    {
+      "id": "compaction-retry-display",
+      "kind": "explain",
+      "prompt": "Explain how the composer shows 'Compacting… (retry n/m)' and which SDK events drive it.",
+      "keyFiles": [
+        "components/ChatInput.tsx"
+      ],
+      "relatedTests": [
+        "hooks/useAgentSession.events-086.test.mjs"
+      ],
+      "distractors": [
+        "lib/session-stats.ts",
+        "components/MessageView.tsx"
+      ],
+      "supportingFiles": [
+        "hooks/useAgentSession.ts",
+        "lib/pi/events.ts",
+        "lib/compaction-summary.ts"
+      ]
+    },
+    {
+      "id": "scroll-restore-top",
+      "kind": "bug-fix",
+      "prompt": "Switching to another chat and back always lands at the top of the transcript instead of where the user was reading.",
+      "keyFiles": [
+        "hooks/useAgentSession.ts",
+        "lib/scroll-memory.ts"
+      ],
+      "relatedTests": [
+        "lib/chat-scroll-position.test.mjs",
+        "components/ChatWindow.scroll-to-latest.test.mjs"
+      ],
+      "distractors": [
+        "components/ConversationNavigator.tsx",
+        "hooks/useViewportHeight.ts"
+      ],
+      "supportingFiles": [
+        "components/ChatWindow.tsx"
+      ]
+    },
+    {
+      "id": "right-panel-blank-column",
+      "kind": "bug-fix",
+      "prompt": "After an upstream merge the shell shows a blank middle column and the chat is clipped at the right edge; closing the right panel also leaves its height behind.",
+      "keyFiles": [
+        "components/AppShell.tsx"
+      ],
+      "relatedTests": [
+        "components/AppShell.right-panel-row.test.mjs"
+      ],
+      "distractors": [
+        "components/TabBar.tsx",
+        "components/BrowserPanel.tsx"
+      ],
+      "supportingFiles": [
+        "app/native-theme.css",
+        "components/AppShell.right-panel-row.test.mjs"
+      ]
+    },
+    {
+      "id": "window-controls-placement",
+      "kind": "explain",
+      "prompt": "Explain where the desktop window controls render while the right panel is open and why they move.",
+      "keyFiles": [
+        "components/desktop/WindowControls.tsx"
+      ],
+      "relatedTests": [
+        "components/AppShell.right-panel-row.test.mjs"
+      ],
+      "distractors": [
+        "src-tauri/src/lib.rs",
+        "lib/desktop-native.ts"
+      ],
+      "supportingFiles": [
+        "components/AppShell.tsx",
+        "app/native-theme.css",
+        "components/desktop/index.ts"
+      ]
+    },
+    {
+      "id": "scheduled-task-late-run",
+      "kind": "explain",
+      "prompt": "Explain why a scheduled task that was due overnight ran late instead of being skipped, and what prevents two instances from running it.",
+      "keyFiles": [
+        "lib/scheduled-tasks/scheduler.ts"
+      ],
+      "relatedTests": [
+        "lib/scheduled-tasks/catch-up.test.mjs",
+        "lib/scheduled-tasks/lease.test.mjs"
+      ],
+      "distractors": [
+        "lib/scheduled-tasks/cron.ts",
+        "lib/scheduled-tasks/store.ts"
+      ],
+      "supportingFiles": [
+        "lib/scheduled-tasks/lease.ts",
+        "lib/scheduled-tasks/catch-up.ts",
+        "docs/agents/scheduled-tasks.md"
+      ]
+    },
+    {
+      "id": "scheduled-runs-in-project-tree",
+      "kind": "bug-fix",
+      "prompt": "Runs of scheduled tasks show up as ordinary sessions in the project tree. Where is that listing built and how are run sessions hidden?",
+      "keyFiles": [
+        "lib/scheduled-tasks/run-index.ts"
+      ],
+      "relatedTests": [
+        "lib/scheduled-tasks/run-index.test.mjs"
+      ],
+      "distractors": [
+        "lib/scheduled-tasks/api.ts",
+        "components/scheduled/ScheduledSidebarRow.tsx"
+      ],
+      "supportingFiles": [
+        "lib/project-tree.ts",
+        "lib/scheduled-tasks/runner.ts",
+        "docs/agents/scheduled-tasks.md"
+      ]
+    },
+    {
+      "id": "artifact-preview-sandbox",
+      "kind": "review",
+      "prompt": "Review how inline HTML and React previews are sandboxed, and under which conditions a preview page is allowed to run scripts.",
+      "keyFiles": [
+        "lib/html-preview.ts"
+      ],
+      "relatedTests": [
+        "lib/html-preview.test.mjs"
+      ],
+      "distractors": [
+        "components/ArtifactCard.tsx",
+        "lib/artifacts.ts"
+      ],
+      "supportingFiles": [
+        "hooks/useHtmlPreviewFrame.ts",
+        "lib/preview-runtime.ts",
+        "docs/agents/artifacts.md"
+      ]
+    },
+    {
+      "id": "artifact-panel-tab",
+      "kind": "feature",
+      "prompt": "Add `:::artifact` blocks to the right panel as a tab that keeps earlier versions of the same artifact.",
+      "keyFiles": [
+        "components/ArtifactPanel.tsx"
+      ],
+      "relatedTests": [
+        "lib/artifacts.test.mjs"
+      ],
+      "distractors": [
+        "components/ArtifactsSettingRow.tsx",
+        "app/api/artifacts/settings/route.ts"
+      ],
+      "supportingFiles": [
+        "lib/artifact-store.ts",
+        "components/artifact-tabs.ts",
+        "hooks/useArtifactPublisher.ts"
+      ]
+    },
+    {
+      "id": "cost-by-model-breakdown",
+      "kind": "feature",
+      "prompt": "The session panel should show cost per model, including cache-warming usage, the way the TUI does.",
+      "keyFiles": [
+        "lib/usage-breakdown.ts"
+      ],
+      "relatedTests": [
+        "lib/usage-breakdown.test.mjs",
+        "lib/session-stats.test.mjs"
+      ],
+      "distractors": [
+        "lib/cost-format.ts",
+        "components/ContextUsageRing.tsx"
+      ],
+      "supportingFiles": [
+        "lib/session-stats.ts",
+        "components/AgentSessionPanel.tsx",
+        "lib/cache-warming-display.ts"
+      ]
+    },
+    {
+      "id": "cny-cost-display",
+      "kind": "feature",
+      "prompt": "Every cost in the UI is USD. Add a CNY display that converts with a fetched USD→CNY rate and falls back to USD when no rate is known.",
+      "keyFiles": [
+        "lib/cost-currency.ts"
+      ],
+      "relatedTests": [
+        "lib/cost-currency.test.mjs",
+        "lib/cost-format.test.mjs"
+      ],
+      "distractors": [
+        "components/AgentSessionPanel.tsx",
+        "lib/usage-breakdown.ts"
+      ],
+      "supportingFiles": [
+        "lib/cost-currency-settings.ts",
+        "lib/cost-format.ts",
+        "hooks/useCostCurrency.ts",
+        "app/api/cost-currency/route.ts"
+      ]
+    },
+    {
+      "id": "worktree-switcher-empty-windows",
+      "kind": "bug-fix",
+      "prompt": "On Windows the worktree/branch switcher lists nothing even though the branch is checked out. Why do the paths never compare equal?",
+      "keyFiles": [
+        "lib/worktree.ts"
+      ],
+      "relatedTests": [
+        "lib/worktree.test.mjs"
+      ],
+      "distractors": [
+        "lib/project-identity.ts",
+        "lib/file-access.ts"
+      ],
+      "supportingFiles": [
+        "lib/paths.ts",
+        "app/api/worktrees/route.ts",
+        "components/SessionSidebar.tsx"
+      ]
+    },
+    {
+      "id": "outside-directory-link",
+      "kind": "review",
+      "prompt": "A cloned repository contains a directory link to ~/.ssh. Review what the file tree lists, what it refuses, and how an operator can allow the target.",
+      "keyFiles": [
+        "lib/linked-directory.ts"
+      ],
+      "relatedTests": [
+        "lib/linked-directory.test.mjs",
+        "lib/file-access.test.mjs"
+      ],
+      "distractors": [
+        "lib/file-tree-visibility.ts",
+        "lib/file-fuzzy.ts"
+      ],
+      "supportingFiles": [
+        "lib/path-security.ts",
+        "lib/file-access.ts",
+        "app/api/files/[...path]/route.ts"
+      ]
+    },
+    {
+      "id": "parent-segment-after-link",
+      "kind": "bug-fix",
+      "prompt": "`root/link/..` passes the containment check as `root` but the filesystem applies `..` after following the link and opens the directory holding the link's target. Fix the guard.",
+      "keyFiles": [
+        "lib/path-security.ts"
+      ],
+      "relatedTests": [
+        "lib/file-access.test.mjs"
+      ],
+      "distractors": [
+        "lib/paths.ts",
+        "lib/file-links.ts"
+      ],
+      "supportingFiles": [
+        "lib/file-access.ts"
+      ]
+    },
+    {
+      "id": "terminal-tab-packaged-blank",
+      "kind": "bug-fix",
+      "prompt": "Terminal tabs work in dev but 500 or hang in the packaged desktop app. What is not staged, and how is the spawn helper fixed?",
+      "keyFiles": [
+        "scripts/prepare-desktop.mjs"
+      ],
+      "relatedTests": [
+        "scripts/desktop-build-local.test.mjs"
+      ],
+      "distractors": [
+        "app/api/terminal/[id]/route.ts",
+        "src-tauri/src/lib.rs"
+      ],
+      "supportingFiles": [
+        "bin/prepare-terminal.js",
+        "app/api/terminal/route.ts",
+        "docs/terminal.md"
+      ]
+    },
+    {
+      "id": "codemode-wasm-missing",
+      "kind": "bug-fix",
+      "prompt": "In a packaged build every Code mode call fails with `Cannot find module .../quickjs-wasi/quickjs.wasm`. Which staging step is missing, and how is it verified?",
+      "keyFiles": [
+        "scripts/stage-package.mjs"
+      ],
+      "relatedTests": [
+        "scripts/stage-package.test.mjs"
+      ],
+      "distractors": [
+        "lib/codemode-settings.ts",
+        "scripts/desktop-platform.mjs"
+      ],
+      "supportingFiles": [
+        "scripts/prepare-desktop.mjs",
+        "scripts/verify-packaged-codemode.mjs"
+      ]
+    },
+    {
+      "id": "windows-upgrade-stale-payload",
+      "kind": "bug-fix",
+      "prompt": "After upgrading the Windows app in place, every API route answers 500 with `does not provide an export named 'runToolCall'`. What survived the upgrade and which guards remove it?",
+      "keyFiles": [
+        "src-tauri/installer-hooks.nsh"
+      ],
+      "relatedTests": [
+        "scripts/release-workflows.test.mjs"
+      ],
+      "distractors": [
+        "scripts/verify-release-components.mjs",
+        "src-tauri/tauri.conf.json"
+      ],
+      "supportingFiles": [
+        "desktop/server-launcher.cjs",
+        "scripts/prepare-desktop.mjs",
+        "src-tauri/tauri.windows.conf.json"
+      ]
+    },
+    {
+      "id": "web-password-throttle",
+      "kind": "feature",
+      "prompt": "Add an optional shared password for browser access, with a delay that grows on repeated wrong attempts and resets after idle time.",
+      "keyFiles": [
+        "lib/auth-throttle.ts"
+      ],
+      "relatedTests": [
+        "lib/auth-throttle.test.mjs"
+      ],
+      "distractors": [
+        "lib/desktop-api-auth.ts",
+        "lib/mcp-secrets.ts"
+      ],
+      "supportingFiles": [
+        "proxy.ts",
+        "app/api/web-auth/route.ts"
+      ]
+    },
+    {
+      "id": "model-catalog-manual-refresh",
+      "kind": "feature",
+      "prompt": "A provider shipped a model this build does not list. Add a user-triggered catalog refresh from the Models panel that never runs on another request's path.",
+      "keyFiles": [
+        "lib/model-catalog-refresh.ts"
+      ],
+      "relatedTests": [
+        "lib/model-catalog-refresh.test.mjs"
+      ],
+      "distractors": [
+        "lib/models-cache.ts",
+        "app/api/models/route.ts"
+      ],
+      "supportingFiles": [
+        "app/api/models/refresh/route.ts",
+        "components/EnabledModelsSection.tsx",
+        "docs/agents/models.md"
+      ]
+    },
+    {
+      "id": "localized-output-switch",
+      "kind": "feature",
+      "prompt": "Add a Settings switch that makes replies follow the interface language by maintaining a managed block in the global append system prompt file.",
+      "keyFiles": [
+        "lib/localized-output.ts"
+      ],
+      "relatedTests": [
+        "lib/localized-output.test.mjs"
+      ],
+      "distractors": [
+        "lib/artifact-settings.ts",
+        "hooks/useI18n.tsx"
+      ],
+      "supportingFiles": [
+        "app/api/localized-output/route.ts",
+        "components/SettingsPanel.tsx"
+      ]
+    },
+    {
+      "id": "settings-dialog-platform-shell",
+      "kind": "explain",
+      "prompt": "Explain why the settings dialog is a left-navigation pane on Windows but a centered preferences toolbar on macOS, and where the platform comes from.",
+      "keyFiles": [
+        "lib/ui-platform.ts"
+      ],
+      "relatedTests": [
+        "components/SettingsPanel.test.mjs"
+      ],
+      "distractors": [
+        "components/desktop/DesktopAppSection.tsx",
+        "hooks/useTheme.ts"
+      ],
+      "supportingFiles": [
+        "components/SettingsPanel.tsx",
+        "app/native-theme.css",
+        "src-tauri/src/shell/macos_menu.rs"
+      ]
+    },
+    {
+      "id": "fork-vs-in-session-branch",
+      "kind": "explain",
+      "prompt": "Explain the difference between Fork and Continue, which files each writes, and how the sidebar tree treats them.",
+      "keyFiles": [
+        "lib/rpc-manager.ts",
+        "hooks/useAgentSession.ts"
+      ],
+      "relatedTests": [
+        "lib/session-tree.test.mjs"
+      ],
+      "distractors": [
+        "lib/session-family.ts",
+        "components/ConversationNavigator.tsx"
+      ],
+      "supportingFiles": [
+        "components/BranchNavigator.tsx",
+        "lib/session-tree.ts",
+        "docs/agents/sessions.md"
+      ]
+    },
+    {
+      "id": "sse-reconnect-empty-bubble",
+      "kind": "bug-fix",
+      "prompt": "After refreshing the page in the middle of a run the streaming bubble stays empty until the run ends.",
+      "keyFiles": [
+        "hooks/useAgentSession.ts"
+      ],
+      "relatedTests": [
+        "lib/agent-event-stream.test.mjs"
+      ],
+      "distractors": [
+        "lib/session-liveness.ts",
+        "components/ChatWindow.tsx"
+      ],
+      "supportingFiles": [
+        "app/api/agent/[id]/events/route.ts",
+        "lib/agent-event-stream.ts",
+        "lib/agent-event-wire.ts"
+      ]
+    },
+    {
+      "id": "files-allowlist-boundary",
+      "kind": "review",
+      "prompt": "Review whether /api/files can be used as a general filesystem browser: what authorizes a root, and which single function is the containment boundary?",
+      "keyFiles": [
+        "lib/file-access.ts"
+      ],
+      "relatedTests": [
+        "lib/file-access.test.mjs"
+      ],
+      "distractors": [
+        "lib/file-tree-visibility.ts",
+        "lib/project-tree.ts"
+      ],
+      "supportingFiles": [
+        "lib/path-security.ts",
+        "app/api/files/[...path]/route.ts",
+        "docs/agents/files-and-access.md"
+      ]
+    },
+    {
+      "id": "session-file-reference-authority",
+      "kind": "review",
+      "prompt": "Review which session entries may authorize reading a file outside the allowed roots, and which must never count.",
+      "keyFiles": [
+        "lib/session-file-references-core.ts"
+      ],
+      "relatedTests": [
+        "lib/session-file-references.test.mjs"
+      ],
+      "distractors": [
+        "lib/session-reader.ts",
+        "lib/normalize.ts"
+      ],
+      "supportingFiles": [
+        "lib/session-file-references.ts",
+        "app/api/files/[...path]/route.ts",
+        "lib/file-access.ts"
+      ]
+    },
+    {
+      "id": "session-auto-title",
+      "kind": "feature",
+      "prompt": "A new chat keeps showing the first thing the user typed as its name. Name it from the first exchange instead, but never rename one the user named by hand.",
+      "keyFiles": [
+        "app/api/sessions/[id]/auto-name/route.ts"
+      ],
+      "supportingFiles": [
+        "lib/session-title.ts",
+        "components/AppShell.tsx"
+      ],
+      "relatedTests": [
+        "lib/session-title.test.mjs"
+      ],
+      "distractors": [
+        "lib/session-search.ts"
+      ]
+    },
+    {
+      "id": "session-liveness-stale",
+      "kind": "bug-fix",
+      "prompt": "A chat opened in another window still looks idle after its server-side process was replaced, so the composer sends into nothing.",
+      "keyFiles": [
+        "lib/session-liveness.ts"
+      ],
+      "supportingFiles": [
+        "lib/rpc-manager.ts",
+        "app/api/agent/running/route.ts"
+      ],
+      "relatedTests": [
+        "lib/session-liveness.test.mjs"
+      ],
+      "distractors": [
+        "lib/session-revision.ts"
+      ]
+    },
+    {
+      "id": "web-push-reminders",
+      "kind": "feature",
+      "prompt": "Send a phone notification when a long run finishes while the tab is in the background.",
+      "keyFiles": [
+        "lib/web-push.ts"
+      ],
+      "supportingFiles": [
+        "app/api/push/subscribe/route.ts",
+        "lib/desktop-notify.ts"
+      ],
+      "relatedTests": [
+        "lib/web-push.test.mjs"
+      ],
+      "distractors": [
+        "lib/browser-notifications.ts"
+      ]
+    },
+    {
+      "id": "diff-view-mode",
+      "kind": "feature",
+      "prompt": "The diff view should switch between inline and side-by-side, and remember which one was picked.",
+      "keyFiles": [
+        "hooks/useDiffViewMode.ts"
+      ],
+      "supportingFiles": [
+        "components/DiffPanel.tsx",
+        "lib/app-prefs.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "hooks/useTheme.ts"
+      ]
+    },
+    {
+      "id": "chat-i18n-catalogue",
+      "kind": "feature",
+      "prompt": "Add a German interface language and make sure every visible label comes from the message catalogue rather than a literal.",
+      "keyFiles": [
+        "lib/i18n/messages/en.ts"
+      ],
+      "supportingFiles": [
+        "hooks/useI18n.tsx",
+        "lib/i18n/registry.ts"
+      ],
+      "relatedTests": [
+        "lib/i18n/registry.test.mjs"
+      ],
+      "distractors": [
+        "lib/i18n/format.ts"
+      ]
+    },
+    {
+      "id": "composer-draft-restore",
+      "kind": "feature",
+      "prompt": "A half-typed message should survive switching to another chat and coming back.",
+      "keyFiles": [
+        "lib/draft-store.ts"
+      ],
+      "supportingFiles": [
+        "components/ChatInput.tsx"
+      ],
+      "relatedTests": [
+        "lib/draft-store.test.mjs"
+      ],
+      "distractors": [
+        "lib/file-draft-cache.ts"
+      ]
+    },
+    {
+      "id": "window-background-photo",
+      "kind": "feature",
+      "prompt": "Let the user choose a photo behind the chat window, with dim and blur controls, and keep it across restarts.",
+      "keyFiles": [
+        "lib/app-background.ts"
+      ],
+      "supportingFiles": [
+        "components/SettingsPanel.tsx",
+        "app/native-theme.css"
+      ],
+      "relatedTests": [
+        "lib/app-background.test.mjs"
+      ],
+      "distractors": [
+        "lib/theme.ts"
+      ]
+    },
+    {
+      "id": "theme-before-first-paint",
+      "kind": "explain",
+      "prompt": "Explain why the app does not flash a white screen on startup when the saved theme is dark.",
+      "keyFiles": [
+        "lib/theme.ts"
+      ],
+      "supportingFiles": [
+        "app/layout.tsx",
+        "lib/app-prefs.ts"
+      ],
+      "relatedTests": [
+        "lib/theme.test.mjs"
+      ],
+      "distractors": [
+        "lib/app-background.ts"
+      ]
+    },
+    {
+      "id": "session-search-transcript",
+      "kind": "feature",
+      "prompt": "Add a search box that finds chats by what was said inside them, not only by their name.",
+      "keyFiles": [
+        "lib/session-search.ts"
+      ],
+      "supportingFiles": [
+        "components/SessionSidebar.tsx",
+        "components/SessionSearch.tsx"
+      ],
+      "relatedTests": [
+        "lib/session-search.test.mjs"
+      ],
+      "distractors": [
+        "lib/file-fuzzy.ts"
+      ]
+    },
+    {
+      "id": "project-trust-before-run",
+      "kind": "review",
+      "prompt": "Review what has to be trusted before a project-level MCP file is even allowed to start a command, and what happens when the trust file cannot be read.",
+      "keyFiles": [
+        "lib/project-trust.ts"
+      ],
+      "supportingFiles": [
+        "app/api/project-trust/route.ts",
+        "components/ProjectTrustDialog.tsx"
+      ],
+      "relatedTests": [
+        "lib/project-trust.test.mjs"
+      ],
+      "distractors": [
+        "lib/mcp-config-file.ts"
+      ]
+    },
+    {
+      "id": "mcp-read-only-writes",
+      "kind": "review",
+      "prompt": "Review that a tool marked read-only by an MCP server cannot edit files through the coding tools.",
+      "keyFiles": [
+        "lib/mcp-read-only-policy.ts"
+      ],
+      "supportingFiles": [
+        "lib/builtin-extensions.ts"
+      ],
+      "relatedTests": [
+        "lib/mcp-read-only-policy.test.mjs"
+      ],
+      "distractors": [
+        "lib/mcp-host.ts"
+      ]
+    },
+    {
+      "id": "project-tree-worktree-grouping",
+      "kind": "explain",
+      "prompt": "Explain how all the worktrees of one repository end up under a single row in the sidebar tree.",
+      "keyFiles": [
+        "lib/project-tree.ts"
+      ],
+      "supportingFiles": [
+        "lib/worktree.ts",
+        "lib/session-family.ts"
+      ],
+      "relatedTests": [
+        "lib/project-tree.test.mjs"
+      ],
+      "distractors": [
+        "lib/file-tree-visibility.ts"
+      ]
+    },
+    {
+      "id": "hot-reload-session-state",
+      "kind": "bug-fix",
+      "prompt": "Sessions disappear from the list while the dev server reloads a module, even though the agents are still running.",
+      "keyFiles": [
+        "lib/rpc-manager.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/session-reader.ts"
+      ],
+      "supportingFiles": [
+        "lib/session/registry.ts"
+      ]
+    },
+    {
+      "id": "busy-while-retrying",
+      "kind": "explain",
+      "prompt": "How does the app know a chat is still busy while it waits between retries?",
+      "keyFiles": [
+        "lib/pi/capabilities.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "lib/session/state.ts"
+      ]
+    },
+    {
+      "id": "shortcut-to-composer",
+      "kind": "feature",
+      "prompt": "I want a keyboard shortcut that jumps to the message box from anywhere in the app.",
+      "keyFiles": [
+        "hooks/useKeyboardShortcuts.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "hooks/useDragDrop.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "automatic-session-name",
+      "kind": "explain",
+      "prompt": "How does a chat get a name without me typing one?",
+      "keyFiles": [
+        "lib/session-title.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "app/api/sessions/[id]/auto-name/route.ts"
+      ]
+    },
+    {
+      "id": "exported-transcript-freezes",
+      "kind": "bug-fix",
+      "prompt": "Opening the exported transcript of a very long conversation freezes the browser tab.",
+      "keyFiles": [
+        "app/api/sessions/[id]/export/route.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "app/api/sessions/[id]/route.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "new-chat-default-model",
+      "kind": "explain",
+      "prompt": "Where does the model for a brand-new chat come from, and how do I change it permanently?",
+      "keyFiles": [
+        "lib/default-preferences.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/model-scope.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "scheduled-task-runs-twice",
+      "kind": "bug-fix",
+      "prompt": "A due scheduled task runs twice after the app was closed and opened again.",
+      "keyFiles": [
+        "lib/scheduled-tasks/lease.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/scheduled-tasks/scheduler.ts"
+      ],
+      "supportingFiles": [
+        "lib/scheduled-tasks/store.ts"
+      ]
+    },
+    {
+      "id": "audit-log-second-generation",
+      "kind": "feature",
+      "prompt": "Keep a second generation of the retrieval audit log before it is rotated away.",
+      "keyFiles": [
+        "lib/context-retrieval/shadow.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/context-retrieval/retrieval-settings.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "preview-scripts-and-api",
+      "kind": "review",
+      "prompt": "May the preview frame run scripts and reach this app's API at the same time?",
+      "keyFiles": [
+        "lib/html-preview.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "components/FileViewer.tsx"
+      ],
+      "supportingFiles": [
+        "lib/preview-runtime.ts"
+      ]
+    },
+    {
+      "id": "running-without-polling",
+      "kind": "explain",
+      "prompt": "How does the sidebar learn that a chat started running without polling?",
+      "keyFiles": [
+        "lib/agent-event-stream.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/agent-event-wire.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "window-size-forgotten",
+      "kind": "bug-fix",
+      "prompt": "The desktop window comes back at the default size and position after quitting.",
+      "keyFiles": [
+        "src-tauri/src/lib.rs"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "src-tauri/tauri.conf.json"
+      ]
+    },
+    {
+      "id": "old-tool-calls-blank",
+      "kind": "explain",
+      "prompt": "Older chats show tool calls with empty arguments in the transcript.",
+      "keyFiles": [
+        "lib/normalize.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/session-reader.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "last-model-switch-off",
+      "kind": "bug-fix",
+      "prompt": "Switching off the final model in the models panel quietly switches every model back on.",
+      "keyFiles": [
+        "app/api/models/enabled/route.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/enabled-models.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "skill-registry-search",
+      "kind": "feature",
+      "prompt": "Search the skills registry from settings and install a result without leaving the dialog.",
+      "keyFiles": [
+        "app/api/skills/search/route.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "app/api/skills/install/route.ts"
+      ]
+    },
+    {
+      "id": "subagent-cannot-delegate",
+      "kind": "review",
+      "prompt": "Where is it guaranteed that a subagent cannot start another subagent?",
+      "keyFiles": [
+        "lib/subagents.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "lib/subagent-runtime.ts"
+      ]
+    },
+    {
+      "id": "cache-warming-not-counted",
+      "kind": "explain",
+      "prompt": "Cache warming is billed but the session token counter does not move.",
+      "keyFiles": [
+        "lib/session-stats.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/usage-breakdown.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "image-save-desktop",
+      "kind": "bug-fix",
+      "prompt": "Saving a generated image to disk does nothing in the desktop app.",
+      "keyFiles": [
+        "lib/result-image.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/desktop-native.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "which-model-answered",
+      "kind": "feature",
+      "prompt": "Show which model actually answered when a router-style model is selected.",
+      "keyFiles": [
+        "components/ChatInput.tsx"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "components/ModelSelector.tsx"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "mcp-server-lifecycle",
+      "kind": "explain",
+      "prompt": "When do MCP servers actually start and stop for a chat?",
+      "keyFiles": [
+        "lib/mcp-host.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/mcp-transport.ts"
+      ],
+      "supportingFiles": [
+        "lib/mcp-status.ts"
+      ]
+    },
+    {
+      "id": "folder-trust-repeats",
+      "kind": "bug-fix",
+      "prompt": "Approving a folder's MCP configuration does not stick; the dialog comes back on the next turn.",
+      "keyFiles": [
+        "lib/project-trust.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/mcp-config-read.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "read-only-mcp-rule",
+      "kind": "review",
+      "prompt": "Which rule decides that an MCP tool is read-only?",
+      "keyFiles": [
+        "lib/mcp-read-only-policy.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/mcp-status.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "scroll-position-on-return",
+      "kind": "bug-fix",
+      "prompt": "Coming back to a chat lands at the top instead of where I was reading.",
+      "keyFiles": [
+        "lib/scroll-memory.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "hooks/useAgentSession.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "hidden-folders",
+      "kind": "explain",
+      "prompt": "Why do some folders never appear in the file tree?",
+      "keyFiles": [
+        "lib/file-tree-visibility.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "components/FileExplorer.tsx"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "desktop-request-trust",
+      "kind": "review",
+      "prompt": "How does the packaged app prove a request came from its own window?",
+      "keyFiles": [
+        "lib/desktop-api-auth.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/file-access.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "orphan-shells",
+      "kind": "explain",
+      "prompt": "Why do terminal shells survive when the desktop app is killed?",
+      "keyFiles": [
+        "src-tauri/src/shell/job.rs"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "lib/terminal-shells-runtime.ts"
+      ]
+    },
+    {
+      "id": "codemode-always-on",
+      "kind": "feature",
+      "prompt": "Let Code mode stay on for every session without an MCP server turning it on.",
+      "keyFiles": [
+        "lib/codemode-settings.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/mcp-read-only-policy.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "powershell-tool-switch",
+      "kind": "explain",
+      "prompt": "Where does the switch that adds the PowerShell tool come from?",
+      "keyFiles": [
+        "lib/powershell-settings.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "lib/tool-presets.ts"
+      ]
+    },
+    {
+      "id": "chat-only-session",
+      "kind": "explain",
+      "prompt": "What changes when a session is created as chat only?",
+      "keyFiles": [
+        "lib/chat-only.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/tool-presets.ts"
+      ],
+      "supportingFiles": [
+        "lib/exact-system-prompt.ts"
+      ]
+    },
+    {
+      "id": "preset-of-old-session",
+      "kind": "review",
+      "prompt": "How does the composer know which tool preset an existing session uses?",
+      "keyFiles": [
+        "lib/tool-presets.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/tool-preset-preference.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "image-attachment-cap",
+      "kind": "explain",
+      "prompt": "Where is the cap on how many images one message may attach?",
+      "keyFiles": [
+        "lib/image-attachments.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/file-access.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "bundled-react-preview",
+      "kind": "explain",
+      "prompt": "Why is React inlined into the preview runtime instead of loaded from a CDN?",
+      "keyFiles": [
+        "scripts/build-preview-runtime.mjs"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "lib/preview-runtime.ts"
+      ]
+    },
+    {
+      "id": "desktop-build-inside-app",
+      "kind": "bug-fix",
+      "prompt": "Building the desktop app from inside the app fails with a missing configuration field.",
+      "keyFiles": [
+        "scripts/desktop-build-local.mjs"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "scripts/prepare-desktop.mjs"
+      ]
+    },
+    {
+      "id": "release-version-agreement",
+      "kind": "review",
+      "prompt": "What stops a release from shipping a desktop plugin whose npm and crate versions disagree?",
+      "keyFiles": [
+        "scripts/release-workflows.test.mjs"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "src-tauri/Cargo.lock"
+      ]
+    },
+    {
+      "id": "doc-references-moved",
+      "kind": "explain",
+      "prompt": "Which check fails when a document points at a file that has moved?",
+      "keyFiles": [
+        "scripts/check-doc-links.mjs"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "scripts/doc-links.test.mjs"
+      ]
+    },
+    {
+      "id": "merge-reverted-a-change",
+      "kind": "review",
+      "prompt": "How does the repository notice that a fork change was silently reverted by a merge?",
+      "keyFiles": [
+        "scripts/check-ownership-sentinels.mjs"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "scripts/fork-ownership.json"
+      ]
+    },
+    {
+      "id": "provider-listed-twice",
+      "kind": "bug-fix",
+      "prompt": "A provider that accepts both an API key and a login shows up twice in the settings list.",
+      "keyFiles": [
+        "lib/provider-listing.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/provider-listing-runtime.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "new-model-invisible",
+      "kind": "explain",
+      "prompt": "How does the model list learn about a model the provider shipped last week?",
+      "keyFiles": [
+        "lib/model-catalog-refresh.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "app/api/models/refresh/route.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "empty-scope-fallback",
+      "kind": "review",
+      "prompt": "What happens when the configured model scope matches nothing at all?",
+      "keyFiles": [
+        "lib/enabled-models-runtime.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/model-scope.ts"
+      ],
+      "supportingFiles": []
+    },
+    {
+      "id": "classifier-models-panel",
+      "kind": "explain",
+      "prompt": "Where do the classifier and image models appear in settings?",
+      "keyFiles": [
+        "components/NonChatModelsDetail.tsx"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "lib/nonchat-models.ts"
+      ]
+    },
+    {
+      "id": "always-answer-in-ui-language",
+      "kind": "feature",
+      "prompt": "Add a switch that makes the assistant always answer in the interface language.",
+      "keyFiles": [
+        "lib/localized-output.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [],
+      "supportingFiles": [
+        "app/api/localized-output/route.ts"
+      ]
+    },
+    {
+      "id": "artifact-prompt-section",
+      "kind": "explain",
+      "prompt": "Where is the instruction that asks the assistant to produce artifacts kept?",
+      "keyFiles": [
+        "lib/artifact-guide-extension.ts"
+      ],
+      "relatedTests": [],
+      "distractors": [
+        "lib/artifact-settings.ts"
+      ],
+      "supportingFiles": []
+    }
+  ],
+  "metricNote": "keyFiles are the 1-2 files a correct answer must open (Recall@5 is measured on these); supportingFiles are other relevant files a good answer would also reach."
+}

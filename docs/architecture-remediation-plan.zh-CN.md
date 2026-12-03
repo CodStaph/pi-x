@@ -1,0 +1,228 @@
+# 架构整改计划（SDD-Plus 版）
+
+| 项 | 值 |
+|---|---|
+| 状态 | 草稿（待评审 → 冻结） |
+| 上位引用 | `SDD-Plus开发规范.md` v1.5（§1.5 适用与裁剪已核对） |
+| 前置工件 | `docs/architecture-improvement-plan.zh-CN.md`（旧计划，A–F 阶段落地状态见其各节「实施状态」） |
+| 角色分配 | 单人项目：一人兼任语言/产品负责人、架构师、实现、审计；**solo 模式声明**，评审条款按 §3.3 兜底（自我评审 + 审计抽查留痕） |
+| 测量锚点 | 2026-12-03 实测（`wc -l`、`grep -rn`、`git status` 输出）；计数断言以「以 <命令> 输出为准」声明，随 G5-08 收官审计复核 |
+
+---
+
+## 0. 裁剪与差异留痕（§1.5 / §11.1）
+
+| SDD-Plus 条款 | 本计划处置 | 理由 |
+|---|---|---|
+| §4.3 独立 `spec/` REQ 登记表 | **裁剪**：登记表内联于本文档第 1 节 | 单人项目，整改条目 ≤ 12，独立目录增加维护面；登记表仍满足「字段齐全、CI 可比对」要求 |
+| §4.5 冻结指纹门 | **部分裁剪**：仅冻结本文档（整改规格），不冻结旧计划与 ADR | 冻结范围显式声明；冻结后变更走 §9.1 流程 |
+| §3.3 AGENTS.md 五章结构 | **差异留痕**：不重构仓库 AGENTS.md | 仓库 AGENTS.md 会被 `next dev` 自动追加内容（见其文件头说明），重构会与自动改写冲突；SDD-Plus 的命令表/冲突优先级实质内容已存在（scripts 清单 + 「以仓库文档为准」约定） |
+| §7.2 Git hooks（L2） | **缺口，列入 R2.10** | 仓库当前无 commit-msg/pre-push hook，属规范强制条款，需新建（见第 6 节差距清单） |
+| §2.5 固定点验证 | 不适用 | 无代码生成/自举场景 |
+
+---
+
+## 1. REQ 登记总表
+
+| REQ | 来源 | 类型 | AC（oracle） | 正例 | 负例 | 承接任务 | 状态 |
+|---|---|---|---|---|---|---|---|
+| REQ-01 | 本文档 §3.1 | 重构 | AC-01a/b/c（见 §3.1） | tsc 通过 + npm test 0 失败 | 拆分后行为变更（既有测试失败） | R2.1 | 未开始 |
+| REQ-02 | 本文档 §3.2 | 重构 | AC-02a/b/c | reducer 表驱动测试全绿 | 传输层持有业务 state | R2.2 | 未开始 |
+| REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 未开始 |
+| REQ-04 | 本文档 §3.4 | 重构 | AC-04a/b | `grep 'from "@/hooks' lib` 为空 | 类型仍从 hook 导入 | R2.4 | 未开始 |
+| REQ-05 | 本文档 §3.5 | 约束 | AC-05a/b | 写入点清单测试通过 | 未登记的新写入点 | R2.5 | 未开始 |
+| REQ-06 | 本文档 §3.6 | 清理 | AC-06a/b | 删除后 npm test 全绿 | 误删活跃引用模块 | R2.6 | 未开始 |
+| REQ-07 | 本文档 §3.7 | 扩展 | AC-07a/b | 并发表驱动测试通过 | 重复通知/误驱逐可复现 | R2.7 | 未开始 |
+| REQ-08 | 本文档 §3.8 | 治理 | AC-08a | 哨兵可全删且行为断言全绿 | 哨兵删除后回归逃逸 | R2.8 | 未开始 |
+| REQ-09 | 本文档 §3.9 | 卫生 | AC-09a/b | git status 无根目录垃圾 | 垃圾文件再次入库 | R2.9 | 未开始 |
+| REQ-10 | §7.2 规范强制 | 基建 | AC-10a/b/c | hook 拦截违规提交 | 违规提交成功入库 | R2.10 | 未开始 |
+
+**满射声明**：每条 AC 至少一个正例与一个负例；负例语料为既有测试/新增测试文件，诊断码口径以 `lib/agent-error-codes.ts` 既有词汇为准（本计划不新增诊断码）。
+
+---
+
+## 2. 优先级总表（不变）
+
+| 优先级 | REQ | 工期 | 风险窗口 |
+|---|---|---|---|
+| P0 | REQ-01（wrapper 拆分）、REQ-02（reducer 拆分） | 2–3 周 / 1.5–2 周 | REQ-01 必须独立窗口，错开上游合并 |
+| P1 | REQ-03（facade 补全）、REQ-04（分层倒挂） | 持续 / 0.5 天 | 无 |
+| P2 | REQ-05（globalThis 清单）、REQ-06（读取层收敛）、REQ-07（并发语义） | 1 周 / 3 天 / 1 周 | REQ-07 中（依赖 REQ-02） |
+| P3 | REQ-08（测试密度）、REQ-09（仓库卫生） | 持续 / 0.5 天 | 无 |
+| 基建 | REQ-10（L2 hooks） | 2 天 | 无（规范强制，建议随 REQ-09 一并落地） |
+
+依赖 DAG：R2.7 → R2.2；R2.3 随各阶段滚动；其余无环（CI 校验 §G3-04）。
+
+---
+
+## 3. 各 REQ 详情
+
+> 每条结构：WHAT（纯条款，禁实现状态混排）→ AC 表（oracle）→ 出口判据 → 证据要求。
+
+### 3.1 REQ-01：`lib/rpc-manager.ts` 上帝文件拆分（P0）
+
+**WHAT**：将 `AgentSessionWrapper` 类、`startRpcSession()`、31 个命令 case 按 `docs/agents/stage-c-wrapper-split.md` 四步顺序迁出，`rpc-manager.ts` 收敛为 re-export 兼容层。**纯结构迁移，零行为变更。**
+
+| AC | oracle（正例） | 负例 |
+|---|---|---|
+| AC-01a 拆分后 `wc -l lib/rpc-manager.ts` ≤ 400 | `wc -l` 输出 | > 400 行即 block |
+| AC-01b `tsc --noEmit` + `npm test` 0 失败 | 命令退出码 0 | 任一失败即回流 |
+| AC-01c `npm run drift` 重算结果已写入 `fork-ownership.json` 并附 reason | manifest diff | 未重算即提交 |
+| AC-01d 31 个命令 case 全部迁至 `lib/session/commands/*.ts`，`send()` 为 lookup | `grep -c "case " lib/session/commands/*.ts` 合计 = 31 | 残留 case 在 rpc-manager |
+
+**出口判据**：四个子步骤（注入→wrapper→start→commands）各自独立提交、各自全绿；拆分窗口内零上游合并。
+
+**证据**：每步 `results/R2.1-stepN/`（命令 + 输出 + 提交号）。
+
+### 3.2 REQ-02：`hooks/useAgentSession.ts` 状态机拆分（P0）
+
+**WHAT**：按「传输层 / 纯函数 reducer」切两半。传输层（SSE 连接、重连、轮询 reconciliation、`sessionHookMountedRef` 守卫）外移；状态层收敛为 `lib/session/client-state.ts` 纯函数 reducer。**render 阶段滚动保存、单调 id 守卫、Strict Mode 挂载顺序三处原样保留。**
+
+| AC | oracle | 负例 |
+|---|---|---|
+| AC-02a reducer 表驱动测试通过（idle→prompt→agent_end、重试退避期间忙、Stop 后立即闲） | `lib/session/client-state.test.mjs` 全绿 | reducer 含副作用/非纯函数 |
+| AC-02b `lib/pi/events.test.mjs` 哨兵改为「reducer case 集合 ↔ CLIENT_HANDLED_EVENTS」且通过 | 该测试 | 哨兵与 switch 集合不一致 |
+| AC-02c 刷新中途流式续接（`seedStreamingSnapshot`）回归通过 | `hooks/useAgentSession.test.mjs` 对应用例 | 传输层持有 messages state |
+
+**出口判据**：传输层先抽（状态语义不动）→ switch 改 dispatch（影子比较）→ hook 收敛，分步各自验证。
+
+### 3.3 REQ-03：SDK facade 补全（P1，持续）
+
+**WHAT**：压低 `sdkImportFiles`/`sdkImportStatements`/`unsafeAssertions` 三个棘轮指标；新代码一律走 `lib/pi/`；`as unknown as` 逐条消灭（25 → ≤10）。
+
+| AC | oracle | 负例 |
+|---|---|---|
+| AC-03a `npm run drift:sdk` 实测 ≤ 基线（73/92/25），抬基线须有 reason | 脚本输出 | 超基线未说明 |
+| AC-03b SDK 升级 runbook 四项（drift / drift:sdk / check:ownership / npm test）全绿方可发布 | CI 记录 | 缺一项发布 |
+
+### 3.4 REQ-04：lib → hooks 分层倒挂（P1，0.5 天）
+
+**WHAT**：`AgentPhase` 类型下沉 `lib/session/state.ts`（与 `SessionPhase` 对齐），`useAgentSession` re-export。
+
+| AC | oracle | 负例 |
+|---|---|---|
+| AC-04a `grep -rn 'from "@/hooks' lib --include="*.ts"` 为空 | grep 退出码 1 | 仍有倒挂 import |
+| AC-04b ESLint 规则 `lib/**` 禁 `@/hooks/*` 生效（临时违规文件验证后删除） | lint 报错再通过 | 规则未挂载 |
+
+### 3.5 REQ-05：`globalThis` 状态清单落地（P2）
+
+**WHAT**：ADR 0008 的写入路径清单变成可执行测试；新增 `globalThis` 键必须登记。
+
+| AC | oracle | 负例 |
+|---|---|---|
+| AC-05a 写入点清单测试：全仓 `~/.pi/agent/**` 写入点 ∈ 清单 ∪（锁/原子替换模式） | 新增测试通过 | 未登记写入点逃逸 |
+| AC-05b 桌面双进程（App + npx pi-web）手动验证会话列表/通知行为，结论入 `results/` | 验证记录 | 未验证即声明完成 |
+
+### 3.6 REQ-06：会话读取层收敛（P2，3 天）
+
+**WHAT**：删除 `lib/session-scan.ts`（零活跃引用）；读取层数据流图入 `docs/agents/sessions.md`；**不合并**活跃缓存层。
+
+| AC | oracle | 负例 |
+|---|---|---|
+| AC-06a 删除后 `npm test` 全绿、`npm run check:docs` 通过 | 两命令 | 文档指针断链 |
+| AC-06b 数据流图覆盖 scanner/reader/view-cache/data-cache/revision 五层与失效条件 | 文档章节 | 图缺层 |
+
+### 3.7 REQ-07：多会话并发语义（P2，依赖 REQ-02）
+
+**WHAT**：并发维度进状态 reducer；通知去重语义测试化；明确 busy 上限与回收策略。
+
+| AC | oracle | 负例 |
+|---|---|---|
+| AC-07a 并发表驱动测试：3 会话并行无重复通知、无误驱逐 | 测试全绿 | 重复通知可复现 |
+| AC-07b idle timeout（10 分钟）在多会话下的语义写入 `docs/agents/state-authority.md` | 文档更新 | 语义未定即合并 |
+
+### 3.8 REQ-08：测试行为断言密度（P3，持续）
+
+**WHAT**：重构某模块时，其源码匹配型哨兵改写为行为断言（C2-5 `lib/composer-send.ts` 已示范）；新增测试默认行为断言。
+
+**出口判据**：无量化门槛；信号 = 「某模块哨兵可全部删除且行为断言全绿」。
+
+### 3.9 REQ-09：仓库卫生（P3，0.5 天）
+
+**WHAT**：根目录垃圾（`cb-sidebar.js`、`scan.tmp`）处置；context-retrieval 未提交改动分批入库；`.gitignore` 补模式。
+
+| AC | oracle | 负例 |
+|---|---|---|
+| AC-09a `git status --short` 无根目录垃圾 | 输出 | 垃圾再入库 |
+| AC-09b context-retrieval 系列分批提交，每批附无行为变更声明 | 提交记录 | 48 项改动继续滞留 |
+
+### 3.10 REQ-10：L2 本地门禁挂载（基建，2 天）
+
+**WHAT**：新建 commit-msg hook（分轨格式 + trailer 校验）与 pre-push hook（引用链 lint + 纯单元测试）；一键挂载脚本；CI 校验 hooks 已挂载（§7.2 机器强制）。
+
+| AC | oracle | 负例 |
+|---|---|---|
+| AC-10a 违规提交（无 Task-Id trailer）被本地 hook 拦截 | hook 输出 block | 违规提交入库 |
+| AC-10b pre-push 跑 `npm test` 失败即拒绝 push | push 被拒 | 失败仍 push |
+| AC-10c CI 校验挂载状态，脚本一键安装 | 安装脚本 + CI 步骤 | hooks 不随克隆传播且无检测 |
+
+---
+
+## 4. 门禁挂载（现有 CI → Gate 映射）
+
+| Gate | 挂载 | 现状 |
+|---|---|---|
+| G4-01/03/04 提交分轨、trailer、单任务关联 | commit-msg hook | **缺口**（REQ-10） |
+| G4-04/05 单元测试全绿、静态检查零错 | `npm test` + `npm run lint`（CI 已有） | 已具备 |
+| G3-02/03/04 AC 关联、孤立 AC、依赖无环 | REQ 登记表（本文档 §1）+ 依赖 DAG | 本文档即工件 |
+| G5-01/02 满射维持、回归三轮全绿 | `npm test` 连续三轮全绿（口径：默认三轮，计划标定） | 命令已具备，轮次纪律新增 |
+| G5-06 安全扫描 | `npm run check:ownership` + `drift:sdk` | 已具备 |
+| G5-08 收官一致性审计 | 每 REQ 收官时：计划文档 ↔ 提交号 ↔ `results/` 证据交叉核对 | 流程新增 |
+
+---
+
+## 5. 提交与追溯（§8.1 分轨）
+
+格式：`<任务号> <type>(<scope>): <描述>`
+
+| 轨道 | 示例 | trailer |
+|---|---|---|
+| 代码轨 | `R2.1 refactor(lib): extract AgentSessionWrapper to lib/session/wrapper.ts` | `Task-Id: R2.1` + `Spec-Ref: docs/architecture-remediation-plan.zh-CN.md §3.1` |
+| 文档轨 | `R2.9 docs(docs): record scan-layer data flow diagram` | `Spec-Id:`（禁带 Task-Id） |
+| 豁免轨 | `R2.6 chore(lib): remove dead session-scan module` | 无 trailer + 一行无行为变更声明 |
+
+行为变更的代码与规格变更同批次原子提交（§8.2）；纯重构附声明（§2.3 豁免条款）。
+
+---
+
+## 6. 证据层
+
+- `results/R2.<n>/`：命令、输出、提交号、指纹；一次性追加，禁止改写（§4.1）；
+- 证据入库同批更新 REQ 登记表状态行（§8.2 第 4 条机器强制由 REQ-10 的差集检查承接）。
+
+---
+
+## 7. 度量（§10，命令自动采集）
+
+| 指标 | 口径 | 采集 |
+|---|---|---|
+| Gate 一次通过率 | G4/G5 首次通过 ÷ 执行总次数 | CI 记录 |
+| 语料执行率 | 已注册且执行 ÷ 语料全集（基线 100%） | `npm test` 统计 |
+| 回归收敛轮次 | 连续全绿所需轮次 | 逐轮记录 |
+| 缺陷归因分布 | A/B/C 占比 | `results/` 缺陷单 |
+| 指纹/满射拦截次数 | block 计数 | CI |
+
+---
+
+## 8. 残余风险清单（G5-05，逐条有处置）
+
+| 风险 | 处置 |
+|---|---|
+| REQ-01 拆分窗口撞上不可预判的上游合并（fork-ownership 高风险模型场景） | 独立窗口 + 每步全量测试 + 合并后立即重跑 drift |
+| SDK 每月升级，73 个直接 import 的破坏面短期无法归零 | REQ-03 持续压降 + runbook 四项门禁 |
+| `globalThis` 单进程假设在桌面多窗口场景无机制级保障 | REQ-05 清单化 + ADR 0008 触发条件监控 |
+| REQ-02 与 REQ-01 同周动事件语义两端 | 执行顺序约束：不同周 |
+| AGENTS.md 被 `next dev` 自动改写，SDD-Plus §3.3 结构对齐受限 | 差异留痕（§0），实质内容已具备 |
+| context-retrieval 48 项未提交改动在 REQ-09 完成前污染 drift 度量 | REQ-09 首批提交 |
+
+---
+
+## 9. 明确不做（沿用旧计划，裁剪留痕）
+
+| 不做 | 理由 |
+|---|---|
+| 为降行数搬移 upstream-owned 渲染代码 | `fork-ownership.json`「clean merge 但语义错」 |
+| 引入 DI 容器 / 状态机库 / schema 库 / 数据库 | TS 联合 + 纯函数 + `node --test` 足够 |
+| 拆后端进程 / worker | 单用户本地场景 |
+| 拿到基线前动同步 fs 路径 | F3 实测非瓶颈 |
+| 无触发条件切割上游 / vendored SDK | 旧计划分支策略阈值未达，目标 L1 |

@@ -6,6 +6,7 @@ import {
   clearEnabledModels,
   constrainProviderEntries,
   pruneStaleEnabledModels,
+  removeEnabledModelPattern,
   renameModelPatterns,
   renameProviderPatterns,
   setModelsEnabled,
@@ -109,6 +110,8 @@ interface EnabledModelsRequest {
   modelRenames?: unknown;
   fullyEnabled?: unknown;
   enabled?: unknown;
+  /** Pattern to drop, for `op: "remove"` (a stale entry the warning offered). */
+  pattern?: unknown;
 }
 
 function renamePairs(value: unknown): ProviderRename[] | null {
@@ -186,7 +189,7 @@ export async function PUT(req: Request) {
   }
 
   const op = body.op;
-  if (op !== "models" && op !== "provider" && op !== "clear" && op !== "prune" && op !== "resync") {
+  if (op !== "models" && op !== "provider" && op !== "clear" && op !== "prune" && op !== "resync" && op !== "remove") {
     return Response.json({ error: "Invalid op" }, { status: 400 });
   }
   if (op === "models" || op === "provider") {
@@ -217,6 +220,13 @@ export async function PUT(req: Request) {
       edit = clearEnabledModels(input);
     } else if (op === "prune") {
       edit = pruneStaleEnabledModels(input);
+    } else if (op === "remove") {
+      if (typeof body.pattern !== "string" || !body.pattern) {
+        return Response.json({ error: "pattern is required" }, { status: 400 });
+      }
+      // The stored list is the authority, not the browser's copy: a pattern
+      // that is not stored changes nothing (changed: false skips the write).
+      edit = removeEnabledModelPattern(input, body.pattern);
     } else if (op === "resync") {
       const renames = renamePairs(body.renames);
       const modelRenames = renamePairs(body.modelRenames ?? []);

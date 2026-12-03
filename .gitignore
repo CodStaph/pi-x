@@ -66,3 +66,6 @@ pi-gui-session-preview.png
 
 # upstream e2e scratch files
 e2e_*.mjs
+
+# generated retrieval measurement set (npm run build:retrieval-set)
+lib/context-retrieval/eval/golden-set.generated.json

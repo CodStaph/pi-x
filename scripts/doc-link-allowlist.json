@@ -9,6 +9,10 @@
     "lib/i18n/messages/ja.ts": "Example path in the 'add a locale' instructions (docs/i18n.md), not a file that exists.",
     "lib/session/start.ts": "Planned by stage C2-3 of docs/architecture-improvement-plan.zh-CN.md; not created yet.",
     "lib/session/wrapper.ts": "Planned by stage C2-4; not created yet.",
-    "lib/composer-send.ts": "Planned by stage C2-5; not created yet."
+    "lib/composer-send.ts": "Planned by stage C2-5; not created yet.",
+    "lib/project-file-index.ts": "Planned by phase 2 of docs/agents/context-retrieval-security-plan.md; the shared file listing still lives inside app/api/file-index/route.ts.",
+    "lib/context-retrieval/auxiliary-model.ts": "Planned by phase 4 of docs/agents/context-retrieval-security-plan.md; not created yet.",
+    "lib/session/client-state.ts": "Planned by stage 3 of docs/architecture-remediation-plan.zh-CN.md; not created yet.",
+    "lib/session/client-state.test.mjs": "Planned by stage 3 of docs/architecture-remediation-plan.zh-CN.md; not created yet."
   }
 }

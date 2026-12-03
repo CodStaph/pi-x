@@ -1,4 +1,8 @@
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
+
+// Re-exported so a fork module can type an extension without adding another SDK
+// import site (scripts/sdk-boundary.test.mjs ratchets those).
+export type { InlineExtension };
 import { isArtifactsPromptEnabled } from "./artifact-settings";
 
 export const ARTIFACT_GUIDE_EXTENSION_NAME = "pi-web-artifacts";

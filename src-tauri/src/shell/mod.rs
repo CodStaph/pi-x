@@ -1,3 +1,4 @@
+pub(crate) mod job;
 mod macos_menu;
 mod platform_tray;
 pub mod popup;

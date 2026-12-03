@@ -77,6 +77,8 @@ interface Props {
   onProjectFilesImported?: () => void;
   /** Open the provider/auth configuration modal (offered by the scope-warning banner). */
   onOpenModelsConfig?: () => void;
+  /** Remove one stale `enabledModels` pattern (offered by the scope-warning banner). */
+  onRemoveModelScopePattern?: (pattern: string) => void;
   onOpenSession?: (sessionId: string) => void;
   onAskInNewChat?: (prompt: string, sourceSessionId: string, sourceEntryId: string) => Promise<void>;
   quoteSelectionEnabled?: boolean;
@@ -257,7 +259,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, defaultExpanded = fa
   );
 }
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, modelsRefreshKey, workspaceUnavailable, onRecheckWorkspace, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onOpenSettings, onOpenModelsConfig, onContextUsageChange, onOpenFile, onOpenSession, onAskInNewChat, onSelectProject, projectOptions, onProjectChange, onProjectFilesImported, quoteSelectionEnabled = true, initialPrompt, onInitialPromptConsumed, soundEnabled = true, playDoneSound = () => {}, unlockAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, modelsRefreshKey, workspaceUnavailable, onRecheckWorkspace, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onOpenSettings, onOpenModelsConfig, onRemoveModelScopePattern, onContextUsageChange, onOpenFile, onOpenSession, onAskInNewChat, onSelectProject, projectOptions, onProjectChange, onProjectFilesImported, quoteSelectionEnabled = true, initialPrompt, onInitialPromptConsumed, soundEnabled = true, playDoneSound = () => {}, unlockAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const messageRefs = useRef<Record<number, HTMLDivElement | null>>({});
@@ -855,7 +857,16 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     })();
   }, [addNotice, chatInputRef, cwd, onProjectFilesImported, sessionBusy, t]);
 
-  const { isDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } = useDragDrop(onDrop);
+  // Text dragged out of a message (or another app) lands in the composer, at its
+  // caret: the natural use is quoting or pasting something into a prompt.
+  const onDropText = useCallback((text: string) => {
+    const input = chatInputRef?.current;
+    if (!input) return;
+    input.insertText(text);
+    input.focus();
+  }, [chatInputRef]);
+
+  const { isDragOver, isTextDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } = useDragDrop(onDrop, onDropText);
 
   // Stable Map identity: `messages` doesn't change during streaming updates
   // (the streaming message lives in streamState), so memoized MessageViews
@@ -1124,6 +1135,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       modelScopeWarnings={modelScopeWarnings}
       onDismissModelScopeWarnings={dismissModelScopeWarnings}
       onOpenModelsConfig={onOpenModelsConfig}
+      onRemovePattern={onRemoveModelScopePattern}
       onModelChange={handleModelChange}
       modelSwitching={modelSwitching}
       defaultModel={defaultModel}
@@ -1656,7 +1668,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           >
             <button
               type="button"
-              className={`chat-scroll-to-bottom${showScrollToBottom && !pendingScrollRestore ? " is-visible" : ""}`}
+              className={`chat-scroll-to-bottom${showScrollToBottom && !pendingScrollRestore && !isTextDragOver ? " is-visible" : ""}`}
               title={t("chat.scrollToLatest")}
               aria-label={t("chat.scrollToLatest")}
               onClick={() => scrollToBottom("smooth")}
@@ -1665,6 +1677,40 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 <path d="M12 5v14M5 12l7 7 7-7" />
               </svg>
             </button>
+          </div>
+        )}
+        {/* Shares the slot above the composer with the scroll-to-bottom button,
+            which steps aside while a text drag is over the window. */}
+        {isTextDragOver && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none"
+            style={{
+              position: "absolute",
+              bottom: "100%",
+              left: 0,
+              right: 0,
+              display: "flex",
+              justifyContent: "center",
+              paddingBottom: 10,
+              zIndex: 21,
+            }}
+          >
+            <span
+              style={{
+                padding: "5px 11px",
+                borderRadius: 999,
+                border: "1px solid var(--accent-border)",
+                background: "var(--bg-panel)",
+                color: "var(--text)",
+                fontSize: 12,
+                fontWeight: 500,
+                lineHeight: 1.35,
+                boxShadow: "0 6px 18px var(--accent-soft)",
+              }}
+            >
+              {t("chat.dropTextHint")}
+            </span>
           </div>
         )}
         {aboveEditorWidgets.length > 0 && (

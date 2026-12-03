@@ -6,6 +6,7 @@ import React, { useRef, useState, useCallback, useEffect, useLayoutEffect, useMe
 import type { BuiltinSlashCommandResult, CompactResultInfo, QueuedMessages, SlashCommandInfo } from "@/hooks/useAgentSession";
 import type { SkillsResponse } from "@/lib/api-types";
 import type { ModelScopeWarning } from "@/lib/model-scope-warnings";
+import { modelScopeWarningKey } from "@/lib/model-scope-warnings";
 import type { TextContent, UserMessage } from "@/lib/types";
 import {
   clearDraft,
@@ -70,6 +71,7 @@ interface Props {
   onRecheckWorkspace?: () => void;
   /** Diagnostics from resolving `enabledModels`, e.g. a pattern that matched nothing. */
   modelScopeWarnings?: ModelScopeWarning[];
+  onRemovePattern?: (pattern: string) => void;
   /** Dismiss the current scope warnings for this conversation only. */
   onDismissModelScopeWarnings?: () => void;
   /** Open the provider/auth configuration modal (offered for unauthenticated-provider warnings). */
@@ -594,7 +596,7 @@ function QueuedMessageRow({ kind, label, text }: { kind: "steer" | "follow-up"; 
   );
 }
 
-function ModelNoticeBanner({ tone, title, body, action, onClose, dismissLabel }: { tone: "error" | "warning"; title: string; body: string; action?: ReactNode; onClose?: () => void; dismissLabel?: string }) {
+function ModelNoticeBanner({ tone, title, body, action, onClose, dismissLabel }: { tone: "error" | "warning"; title: string; body: string | ReactNode; action?: ReactNode; onClose?: () => void; dismissLabel?: string }) {
   const color = tone === "error" ? "239,68,68" : "234,179,8";
   return (
     <div
@@ -717,57 +719,99 @@ export function modelSupportsImageInput(
   return entry.input.includes("image");
 }
 
-/** Surfaces `enabledModels` patterns that matched nothing, so a typo is visible (#307). */
+/**
+ * Surfaces `enabledModels` patterns that matched nothing, so a typo is visible
+ * (#307). A `no-match` warning is a stale entry the full catalog cannot
+ * resolve at all (the unauthenticated case is classified away), so each of
+ * those rows offers to remove the pattern instead of only reporting it.
+ */
 export function ModelScopeWarningBanner({
   warnings,
   onDismiss,
   dismissLabel,
   onOpenModelsConfig,
+  onRemovePattern,
 }: {
   warnings?: ModelScopeWarning[];
   onDismiss?: () => void;
   dismissLabel?: string;
   onOpenModelsConfig?: () => void;
+  onRemovePattern?: (pattern: string) => void;
 }) {
   const { t } = useI18n();
   if (!warnings || warnings.length === 0) return null;
-  const mentionsUnauthenticated = warnings.some(
-    (warning) => warning.code === "unauthenticated-provider" && (warning.unauthenticatedProviders?.length ?? 0) > 0,
-  );
   const body = warnings.map((warning) => {
-    if (warning.code === "unauthenticated-provider" && (warning.unauthenticatedProviders?.length ?? 0) > 0) {
-      return t("chat.modelScopeUnauthenticated", {
+    const unauthenticated = warning.code === "unauthenticated-provider"
+      && (warning.unauthenticatedProviders?.length ?? 0) > 0;
+    const text = unauthenticated
+      ? t("chat.modelScopeUnauthenticated", {
         pattern: warning.pattern,
         providers: (warning.unauthenticatedProviders ?? []).join(", "),
-      });
-    }
-    return warning.message;
-  }).join("\n");
+      })
+      : warning.message;
+    const actions = (
+      <>
+        {unauthenticated && onOpenModelsConfig ? (
+          <button
+            type="button"
+            onClick={onOpenModelsConfig}
+            style={{
+              flexShrink: 0,
+              padding: "2px 8px",
+              border: `1px solid rgba(234,179,8,0.45)`,
+              borderRadius: 5,
+              background: "transparent",
+              color: "inherit",
+              cursor: "pointer",
+              fontSize: 11,
+              lineHeight: 1.4,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {t("chat.modelScopeConfigure")}
+          </button>
+        ) : null}
+        {warning.code === "no-match" && onRemovePattern ? (
+          <button
+            type="button"
+            onClick={() => onRemovePattern(warning.pattern)}
+            title={t("chat.modelScopeRemoveHint", { pattern: warning.pattern })}
+            style={{
+              flexShrink: 0,
+              padding: "2px 8px",
+              border: `1px solid rgba(234,179,8,0.45)`,
+              borderRadius: 5,
+              background: "transparent",
+              color: "inherit",
+              cursor: "pointer",
+              fontSize: 11,
+              lineHeight: 1.4,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {t("chat.modelScopeRemove")}
+          </button>
+        ) : null}
+      </>
+    );
+    // One row per warning so each stale entry carries its own remove button.
+    return (
+      <div
+        key={modelScopeWarningKey(warning)}
+        style={{ display: "flex", alignItems: "flex-start", gap: 8 }}
+      >
+        <div style={{ minWidth: 0, flex: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          {text}
+        </div>
+        {actions}
+      </div>
+    );
+  });
   return (
     <ModelNoticeBanner
       tone="warning"
       title={warnings.length > 1 ? t("chat.modelScopeWarnings") : t("chat.modelScopeWarning")}
       body={body}
-      action={mentionsUnauthenticated && onOpenModelsConfig ? (
-        <button
-          type="button"
-          onClick={onOpenModelsConfig}
-          style={{
-            flexShrink: 0,
-            padding: "2px 8px",
-            border: `1px solid rgba(234,179,8,0.45)`,
-            borderRadius: 5,
-            background: "transparent",
-            color: "inherit",
-            cursor: "pointer",
-            fontSize: 11,
-            lineHeight: 1.4,
-            whiteSpace: "nowrap",
-          }}
-        >
-          {t("chat.modelScopeConfigure")}
-        </button>
-      ) : undefined}
       onClose={onDismiss}
       dismissLabel={dismissLabel}
     />
@@ -775,7 +819,7 @@ export function ModelScopeWarningBanner({
 }
 
 export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, workspaceUnavailable, onRecheckWorkspace, modelScopeWarnings, onDismissModelScopeWarnings, onOpenModelsConfig, onModelChange, modelSwitching,
+  onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, workspaceUnavailable, onRecheckWorkspace, modelScopeWarnings, onDismissModelScopeWarnings, onOpenModelsConfig, onRemovePattern, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, compactNotice, compactResult, summarizationRetry, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
@@ -2105,6 +2149,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
           onDismiss={onDismissModelScopeWarnings}
           dismissLabel={t("chat.modelScopeDismiss")}
           onOpenModelsConfig={onOpenModelsConfig}
+          onRemovePattern={onRemovePattern}
         />
         {showImageUnsupportedWarning && (() => {
           const entry = modelList?.find((m) => m.provider === model?.provider && m.id === model?.modelId);

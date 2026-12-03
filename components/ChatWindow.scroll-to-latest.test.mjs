@@ -17,9 +17,11 @@ function elementBlock() {
 }
 
 test("shows the scroll-to-latest button only when the viewport is detached from the tail", () => {
+  // The dropped-text hint shares this slot above the composer, so a text drag
+  // in progress takes the button down with it.
   assert.match(
     source,
-    /className=\{`chat-scroll-to-bottom\$\{showScrollToBottom && !pendingScrollRestore \? " is-visible" : ""\}`\}/,
+    /className=\{`chat-scroll-to-bottom\$\{showScrollToBottom && !pendingScrollRestore && !isTextDragOver \? " is-visible" : ""\}`\}/,
     "visibility must be a class toggle so the exit transition can play",
   );
 });

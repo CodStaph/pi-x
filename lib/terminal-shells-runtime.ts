@@ -58,41 +58,51 @@ function gitRootFor(executablePath: string): string | null {
 }
 
 /**
- * Git for Windows ships bash at `<install>\bin\bash.exe`. The install can live
- * anywhere, so derive it from `git.exe` (which is on PATH whenever Git Bash is
- * usable) before falling back to the standard directories. A bare `bash.exe` on
- * PATH is only accepted when the surrounding tree proves it is Git's.
+ * Git for Windows ships bash twice: `bin\bash.exe` is a launcher stub that runs
+ * `usr\bin\bash.exe`, the real MSYS shell. Both are listed, but the real one is
+ * preferred: node-pty can only kill the process it spawned, so a launcher costs
+ * two processes and one extra console device per tab and, worse, closing a tab
+ * terminates the launcher only — the real shell survives as an orphan and keeps
+ * its console until MSYS refuses to start new shells (128 in use). Logging in
+ * through the real binary is otherwise identical (`-l` still sources
+ * `/etc/profile`, which sets `MSYSTEM` and the same PATH).
+ *
+ * The install can live anywhere, so derive it from `git.exe` (which is on PATH
+ * whenever Git Bash is usable) before falling back to the standard directories.
+ * A bare `bash.exe` on PATH is only accepted when the surrounding tree proves it
+ * is Git's.
  */
 function findGitBash(): string | null {
   const candidates: string[] = [];
   const installRoot = process.env.GIT_INSTALL_ROOT;
   if (installRoot) {
     candidates.push(
-      path.join(installRoot, "bin", "bash.exe"),
       path.join(installRoot, "usr", "bin", "bash.exe"),
+      path.join(installRoot, "bin", "bash.exe"),
     );
   }
 
   const git = findOnPath("git");
   if (git) {
     const root = gitRootFor(git);
-    if (root) candidates.push(path.join(root, "bin", "bash.exe"), path.join(root, "usr", "bin", "bash.exe"));
+    if (root) candidates.push(path.join(root, "usr", "bin", "bash.exe"), path.join(root, "bin", "bash.exe"));
   }
 
   const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
   const programFilesX86 = process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)";
   candidates.push(
-    path.join(programFiles, "Git", "bin", "bash.exe"),
-    path.join(programFilesX86, "Git", "bin", "bash.exe"),
+    path.join(programFiles, "Git", "usr", "bin", "bash.exe"),
+    path.join(programFilesX86, "Git", "usr", "bin", "bash.exe"),
   );
   if (process.env.LOCALAPPDATA) {
-    candidates.push(path.join(process.env.LOCALAPPDATA, "Programs", "Git", "bin", "bash.exe"));
+    candidates.push(path.join(process.env.LOCALAPPDATA, "Programs", "Git", "usr", "bin", "bash.exe"));
   }
 
   const onPath = findOnPath("bash");
   if (onPath) {
     const root = gitRootFor(onPath);
-    if (root) candidates.push(path.join(root, "bin", "bash.exe"), onPath);
+    if (root) candidates.push(path.join(root, "usr", "bin", "bash.exe"), path.join(root, "bin", "bash.exe"));
+    candidates.push(onPath);
   }
 
   for (const candidate of candidates) {

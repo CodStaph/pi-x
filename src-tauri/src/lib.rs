@@ -648,6 +648,17 @@ fn start_packaged_server(
 
     let mut child = command.spawn()?;
 
+    // Windows: the server joins a kill-on-close job, so the terminal shells it
+    // starts with it die with this process and not only on a clean quit
+    // (`shell::job`). A failure here is not fatal — quitting then falls back to
+    // the `taskkill /T` path in `DesktopServer::stop`.
+    if let Err(error) = shell::job::attach(&child) {
+        desktop_log(
+            app,
+            &format!("terminal shells will not be cleaned up on an unclean exit: {error}"),
+        );
+    }
+
     let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
     if let Err(error) = wait_for_server(&mut child, address, desktop_instance_id, &log_path) {
         let server = DesktopServer::running(child);

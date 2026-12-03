@@ -71,6 +71,25 @@ export function serializeHeaderRows(rows: readonly HeaderRow[]): Record<string, 
   return Object.keys(headers).length ? headers : undefined;
 }
 
+/**
+ * Stable text of a models.json draft, for the "unsaved changes" comparison.
+ *
+ * Editing rebuilds most of the document (array moves, a provider that only
+ * gained a model, a key order that follows the edit order), so neither object
+ * identity nor a plain `JSON.stringify` can decide whether the draft still
+ * matches the file. Sorting object keys makes the comparison depend on the
+ * values alone.
+ */
+export function modelsConfigSignature(value: unknown): string {
+  const canonical = (input: unknown): unknown => {
+    if (Array.isArray(input)) return input.map(canonical);
+    if (typeof input !== "object" || input === null) return input;
+    const record = input as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(record).sort().map((key) => [key, canonical(record[key])]));
+  };
+  return JSON.stringify(canonical(value) ?? null);
+}
+
 /** The parts of models.json the rename tracking needs. */
 export interface ModelsConfigDraft {
   providers?: Record<string, { models?: { id: string }[] }>;

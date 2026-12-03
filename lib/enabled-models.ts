@@ -456,6 +456,20 @@ export function pruneStaleEnabledModels(input: EnabledModelsInput): EnabledModel
   return { ok: true, patterns, changed: !samePatterns(patterns, input.patterns) };
 }
 
+/**
+ * Drop one exact pattern, e.g. a stale entry the composer's scope warning offers
+ * to remove. A minimal edit like every other one: the rest of the list is
+ * untouched, and an empty result drops the setting instead of writing an
+ * empty list (which pi reads as "no scope", i.e. every model).
+ */
+export function removeEnabledModelPattern(input: EnabledModelsInput, pattern: string): EnabledModelsEdit {
+  if (input.patterns?.includes(pattern) !== true) {
+    return { ok: true, patterns: input.patterns, changed: false };
+  }
+  const patterns = input.patterns.filter((entry) => entry !== pattern);
+  return { ok: true, patterns: patterns.length > 0 ? patterns : undefined, changed: true };
+}
+
 export function clearEnabledModels(input: EnabledModelsInput): EnabledModelsEdit {
   return { ok: true, patterns: undefined, changed: input.patterns !== undefined };
 }

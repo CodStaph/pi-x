@@ -6951,6 +6951,13 @@ html.native-desktop :is(
   background: var(--accent-soft);
   color: var(--text-muted);
 }
+/* A model removed from the draft is still in models.json until Save, and the
+   footer is where that is visible. */
+.models-unsaved-note {
+  color: var(--warning);
+  font-size: var(--fs-caption);
+  line-height: 1.45;
+}
 .models-override-notice {
   margin-top: 8px;
   padding: 6px 9px;

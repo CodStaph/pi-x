@@ -10,6 +10,7 @@ const {
   listModelOverrides,
   modelCostToDraft,
   modelOverrideSpecs,
+  modelsConfigSignature,
   parseCompleteModelCost,
   renameProviderEntry,
   resolveModelSpecHint,
@@ -334,4 +335,44 @@ test("an override wins over the form value and an empty field names pi's fallbac
 test("spec inputs never use a bare number as placeholder (#131)", () => {
   assert.doesNotMatch(source, /placeholder="128000"|placeholder="16384"/);
   assert.match(source, /t\("models\.specNotSet"\)/);
+});
+
+test("the unsaved-changes signature ignores key and object build order", () => {
+  const file = {
+    providers: {
+      alpha: { api: "openai-completions", models: [{ id: "a1" }, { id: "a2" }] },
+    },
+  };
+  // Editing rebuilds the document, so the same values arrive in another order.
+  const rebuilt = {
+    providers: {
+      alpha: { models: [{ id: "a1" }, { id: "a2" }], api: "openai-completions" },
+    },
+  };
+  assert.equal(modelsConfigSignature(rebuilt), modelsConfigSignature(file));
+  // A removed model, a renamed one and an added provider all differ.
+  assert.notEqual(
+    modelsConfigSignature({ providers: { alpha: { api: "openai-completions", models: [{ id: "a1" }] } } }),
+    modelsConfigSignature(file),
+  );
+  assert.notEqual(
+    modelsConfigSignature({ providers: { alpha: { api: "openai-completions", models: [{ id: "a1" }, { id: "a2b" }] } } }),
+    modelsConfigSignature(file),
+  );
+  // Order inside `models` is pi's cycling order, so it is a real difference.
+  assert.notEqual(
+    modelsConfigSignature({ providers: { alpha: { api: "openai-completions", models: [{ id: "a2" }, { id: "a1" }] } } }),
+    modelsConfigSignature(file),
+  );
+});
+
+test("the panel reports a buffered draft and the footer says Save is required", () => {
+  // The delete buttons only edit the draft, so the host is told and the footer
+  // says so next to Save (a user who closes the dialog otherwise sees the model
+  // again and reads it as "deleting does not work").
+  assert.match(source, /onDirtyChange\?\.\(dirty\);/);
+  assert.match(source, /const dirty = savedSignature !== null/);
+  assert.match(source, /modelsConfigSignature\(draft\)/);
+  assert.match(source, /className="models-unsaved-note"/);
+  assert.match(source, /t\("models\.unsavedHint"\)/);
 });

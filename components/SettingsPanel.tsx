@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useTheme } from "@/hooks/useTheme";
 import { useAppBackground } from "@/hooks/useAppBackground";
@@ -15,6 +15,7 @@ import {
   prepareBackgroundImageDataUrl,
 } from "@/lib/app-background";
 import { COST_CURRENCY_MODES, type ExchangeRateProvider } from "@/lib/cost-currency";
+import { ContextRetrievalSection } from "@/components/ContextRetrievalSection";
 import { ThemeIcon } from "./ThemeIcon";
 import {
   CHAT_CONTENT_WIDTH_DEFAULT,
@@ -414,6 +415,7 @@ function GeneralSettings({
           </section>
 
           <section className="settings-general-section">
+            <ContextRetrievalSection />
             <h3 className="settings-general-heading">{t("settings.chat")}</h3>
             <div className="settings-chat-options">
               <div className="settings-chat-option settings-chat-switch-option">
@@ -823,14 +825,25 @@ export function SettingsPanel({
   // A signed desktop update installs and relaunches the app; the dialog must not
   // be dismissible from under it (the Version & Updates block reports the phase).
   const [busy, setBusy] = useState(false);
+  /**
+   * Settings › Models buffers its edits until Save (a deleted model is only a
+   * draft), so closing the dialog would drop them without a word — the panel
+   * would then show the deleted model again. Ask first instead.
+   */
+  const [modelsDirty, setModelsDirty] = useState(false);
 
   useEffect(() => setLastSettingsSection(initialSection), [initialSection]);
+
+  const requestClose = useCallback(() => {
+    if (modelsDirty && !window.confirm(t("models.unsavedConfirm"))) return;
+    onClose();
+  }, [modelsDirty, onClose, t]);
 
   // Bubble phase, unless something nearer handled the key. The trust dialog,
   // which opens above Settings, takes Escape in the capture phase and stops it,
   // so one Escape closes that dialog and leaves Settings open. A busy update
   // keeps the dialog open with it (see onBusyChange above).
-  useEffect(() => listenForPanelEscape(document, () => { if (!busy) onClose(); }), [onClose, busy]);
+  useEffect(() => listenForPanelEscape(document, () => { if (!busy) requestClose(); }), [requestClose, busy]);
 
   // Per-platform dialog styling (native-theme.css) keys off <html data-platform>; set before paint.
   useLayoutEffect(() => { applyUiPlatform(); }, []);
@@ -875,7 +888,7 @@ export function SettingsPanel({
       aria-modal="true"
       aria-label={t("settings.title")}
       tabIndex={-1}
-      onClick={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget && !busy) requestClose(); }}
       className="settings-dialog-backdrop"
     >
       <div className="settings-dialog-surface">
@@ -913,12 +926,12 @@ export function SettingsPanel({
               );
             })}
           </nav>
-          <button type="button" onClick={onClose} title={t("i18n.close")} aria-label={t("i18n.close")} className="config-close-button settings-dialog-close">×</button>
+          <button type="button" onClick={requestClose} title={t("i18n.close")} aria-label={t("i18n.close")} className="config-close-button settings-dialog-close">×</button>
         </div>
 
         <main className="settings-dialog-main">
           {sectionHost("general", <GeneralSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange} soundEnabled={soundEnabled} onSoundToggle={onSoundToggle} onBusyChange={setBusy} />)}
-          {sectionHost("models", <ModelsConfig embedded cwd={cwd} onClose={onClose} onOpenMcp={() => activateSection("mcp")} />)}
+          {sectionHost("models", <ModelsConfig embedded cwd={cwd} onClose={onClose} onDirtyChange={setModelsDirty} onOpenMcp={() => activateSection("mcp")} />)}
           {/* Visited sections stay mounted, so the ones whose answer depends on trust take the page's
               status and load again in place when trusting from Settings › MCP changes it. */}
           {cwd && sectionHost("skills", <SkillsConfig embedded key={cwd} cwd={cwd} trust={projectTrust} onClose={onClose} />)}

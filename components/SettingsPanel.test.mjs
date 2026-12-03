@@ -82,7 +82,8 @@ test("keeps visited settings sections mounted and contains nested Escape handlin
   assert.match(panelSource, /mountedSections\.has\(id\)/);
   assert.match(panelSource, /hidden=\{section !== id\}/);
   // Settings closes on an Escape nothing nearer handled (lib/stacked-dialog.test.mjs pins the phases).
-  assert.match(panelSource, /useEffect\(\(\) => listenForPanelEscape\(document, \(\) => \{ if \(!busy\) onClose\(\); \}\), \[onClose, busy\]\);/);
+  // The close goes through the unsaved-models guard, which may keep the dialog open.
+  assert.match(panelSource, /useEffect\(\(\) => listenForPanelEscape\(document, \(\) => \{ if \(!busy\) requestClose\(\); \}\), \[requestClose, busy\]\);/);
   assert.doesNotMatch(panelSource, /addEventListener\("keydown"/);
   // An Escape that cancels an IME composition is the input method's, not a request to close.
   assert.match(stackedDialogSource, /if \(event\.key !== "Escape" \|\| event\.defaultPrevented \|\| cancelsComposition\(event\)\) return;/);
@@ -145,8 +146,12 @@ test("trusting from Settings › MCP reloads, in place, the other mounted sectio
   // Agents: only the model list (GET /api/models leaves out an untrusted project's extensions).
   assert.match(agents, /const response = await fetch\(`\/api\/models\?cwd=\$\{encodeURIComponent\(cwd\)\}`[\s\S]*?\}, \[cwd, trustKey\]\);/);
   // Models reads models.json, auth and enabledModels, none of which follows trust.
-  // Its only other prop links the Code mode note of "Classifier & image models" to Settings › MCP.
-  assert.match(panelSource, /sectionHost\("models", <ModelsConfig embedded cwd=\{cwd\} onClose=\{onClose\} onOpenMcp=\{\(\) => activateSection\("mcp"\)\} \/>\)/);
+  // Its other props link the Code mode note of "Classifier & image models" to Settings › MCP,
+  // and report the buffered draft so a dirty models.json is not dropped on close.
+  assert.match(panelSource, /sectionHost\("models", <ModelsConfig embedded cwd=\{cwd\} onClose=\{onClose\} onDirtyChange=\{setModelsDirty\} onOpenMcp=\{\(\) => activateSection\("mcp"\)\} \/>\)/);
+  // Closing the dialog must go through the dirty guard, not straight to onClose.
+  assert.match(panelSource, /const requestClose = useCallback\(\(\) => \{\n\s*if \(modelsDirty && !window\.confirm\(t\("models\.unsavedConfirm"\)\)\) return;\n\s*onClose\(\);/);
+  assert.doesNotMatch(panelSource, /onClick=\{onClose\}/);
 });
 
 test("offers light, dark and system theme selection with native radios", () => {

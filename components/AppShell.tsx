@@ -266,6 +266,22 @@ export function AppShell() {
     };
   }, [settingsMenuOpen, closeSettingsMenu]);
   const [modelsRefreshKey, setModelsRefreshKey] = useState(0);
+  // The scope-warning banner offers to drop one stale `enabledModels` entry:
+  // write it through the same minimal-edit route as the Models panel, then
+  // re-read the model list so the warning disappears with the entry.
+  const handleRemoveModelScopePattern = useCallback(async (pattern: string) => {
+    try {
+      const res = await fetch("/api/models/enabled", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op: "remove", pattern }),
+      });
+      if (!res.ok) return;
+      setModelsRefreshKey((key) => key + 1);
+    } catch {
+      // A failed write leaves the banner until the next models load.
+    }
+  }, []);
   const [workspaceStatus, setWorkspaceStatus] = useState<{ cwd: string; availability: WorkspaceAvailability | "unknown" } | null>(null);
   const workspaceStatusRef = useRef(workspaceStatus);
   const [workspaceStatusCheck, setWorkspaceStatusCheck] = useState(0);
@@ -2741,6 +2757,7 @@ export function AppShell() {
               projectOptions={selectedSession ? [] : availableProjectRoots}
               onProjectChange={selectedSession ? undefined : handleProjectChangeFromComposer}
               onOpenModelsConfig={() => setSettingsSection("models")}
+              onRemoveModelScopePattern={handleRemoveModelScopePattern}
               onOpenFile={handleOpenLinkedFile}
               onOpenSession={handleOpenSession}
               onAskInNewChat={handleAskInNewChat}

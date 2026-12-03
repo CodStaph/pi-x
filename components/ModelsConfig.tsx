@@ -14,6 +14,7 @@ import {
   parseCompleteModelCost,
   listModelOverrides,
   modelOverrideSpecs,
+  modelsConfigSignature,
   resolveModelSpecHint,
   savedModelIds,
   serializeHeaderRows,
@@ -1914,10 +1915,16 @@ function AddProviderPicker({
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function ModelsConfig({ onClose, embedded = false, cwd = null, onOpenMcp }: {
+export function ModelsConfig({ onClose, embedded = false, cwd = null, onOpenMcp, onDirtyChange }: {
   onClose: () => void; embedded?: boolean; cwd?: string | null;
   /** Settings › MCP holds the Code mode choice the non-chat models depend on. */
   onOpenMcp?: () => void;
+  /**
+   * Whether the draft differs from models.json on disk. The panel buffers every
+   * edit until Save, so a user who deletes a model and then closes the dialog
+   * sees it again; the host uses this to ask before dropping those edits.
+   */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
   // `enabledModels` lives in pi's settings, not models.json, so these switches
@@ -1931,6 +1938,11 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onOpenMcp 
   // would not contain the file's providers, and a save replaces the whole file.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savedOk, setSavedOk] = useState(false);
+  /**
+   * Signature of the draft as models.json has it (on load and after every
+   * save). Anything else in `config` is an edit that only Save writes.
+   */
+  const [savedSignature, setSavedSignature] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(readRememberedSelection);
   const [oauthProviders, setOauthProviders] = useState<OAuthProvider[]>([]);
   const [apiKeyProviders, setApiKeyProviders] = useState<ApiKeyProvider[]>([]);
@@ -1975,6 +1987,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onOpenMcp 
         savedProvidersRef.current = new Set(Object.keys(normalized.providers ?? {}));
         savedModelIdsRef.current = savedModelIds(normalized);
         setSavedConfig(normalized);
+        setSavedSignature(modelsConfigSignature(normalized));
         const keys = Object.keys(normalized.providers ?? {});
         setSelection((current) => current && customSelectionExists(normalized, current)
           ? current
@@ -1990,6 +2003,18 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onOpenMcp 
   useEffect(() => {
     if (selection) setLastSettingsSelection("models", JSON.stringify(selection));
   }, [selection]);
+
+  // A provider name typed but not applied with Rename is a visible edit too:
+  // Save applies it, so it makes the draft differ from the file.
+  const pendingProviderName = providerNameDraft && config.providers?.[providerNameDraft.provider]
+    && providerNameDraft.name.trim() !== providerNameDraft.provider
+    ? providerNameDraft.name.trim()
+    : "";
+  const dirty = savedSignature !== null
+    && (pendingProviderName.length > 0 || modelsConfigSignature(config) !== savedSignature);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const addCustomProvider = useCallback(() => {
     let finalName = "new-provider";
@@ -2126,6 +2151,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onOpenMcp 
       if (!res.ok || d.error) setSaveError(d.error ?? `HTTP ${res.status}`);
       else {
         setSavedOk(true);
+        setSavedSignature(modelsConfigSignature(draft));
         setTimeout(() => setSavedOk(false), 2000);
         // models.json just changed under the switches: providers may have been
         // renamed, models added, deleted or renamed. Re-verify the stored
@@ -2348,11 +2374,15 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onOpenMcp 
         </ConfigSplitView>
 
         {/* Footer */}
-        <ConfigFooter status={(loadError || saveError) && (
+        <ConfigFooter status={loadError || saveError ? (
           <span style={{ color: "#f87171" }}>
             {loadError ? t("models.configUnreadable", { error: loadError }) : saveError}
           </span>
-        )}>
+        ) : dirty && !savedOk ? (
+          // Deleting a model only edits the draft, so say so where the Save
+          // button is: the model is still in models.json until it is pressed.
+          <span className="models-unsaved-note">{t("models.unsavedHint")}</span>
+        ) : null}>
           {!embedded && <ConfigButton onClick={onClose}>{t("i18n.cancel")}</ConfigButton>}
           <ConfigButton
             variant="primary"

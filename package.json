@@ -52,6 +52,7 @@
     "drift:sdk": "node scripts/measure-sdk-boundary.mjs",
     "preview-runtime": "node scripts/build-preview-runtime.mjs",
     "desktop:verify": "node scripts/verify-packaged-codemode.mjs",
+    "shells:cleanup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/cleanup-orphan-shells.ps1",
     "test:release-tools": "node --test scripts/*.test.mjs",
     "test": "node scripts/run-tests.mjs",
     "lint": "eslint . && npm run check:branding",
@@ -61,7 +62,11 @@
     "release": "npm version patch --no-git-tag-version && npm run build && npm publish --access public",
     "postinstall": "node bin/prepare-terminal.js",
     "test:terminal": "node e2e/terminal.mjs",
-    "test:e2e": "node e2e/run.mjs"
+    "test:e2e": "node e2e/run.mjs",
+    "eval:retrieval": "node scripts/retrieval-eval.mjs",
+    "build:retrieval-set": "node scripts/build-retrieval-golden-set.mjs",
+    "fit:retrieval-weights": "node scripts/fit-retrieval-weights.mjs",
+    "report:shadow": "node scripts/shadow-report.mjs"
   },
   "dependencies": {
     "@codemirror/lang-cpp": "^6.0.3",
