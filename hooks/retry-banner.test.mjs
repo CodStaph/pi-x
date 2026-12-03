@@ -3,6 +3,10 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { Script, createContext } from "node:vm";
 import ts from "typescript";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url, { moduleCache: false });
+const { reduceClientEvent, INITIAL_CLIENT_STATE } = await jiti.import("../lib/session/client-state.ts");
 
 const source = ts.createSourceFile("useAgentSession.ts", await readFile(new URL("./useAgentSession.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const nodes = [];
@@ -19,14 +23,23 @@ const handler = new Script(ts.transpileModule(`((event) => { switch (event.type)
 
 function setup() {
   const banner = { current: null };
+  const clientStateRef = { current: INITIAL_CLIENT_STATE };
   const context = createContext({
     agentRunningRef: { current: true }, sdkAgentActiveRef: { current: true }, sessionIdRef: { current: null },
     // The fork's agent_end case captures these to keep a slow refresh from
     // resurrecting an older session's state (upstream's case has no such guards).
     sessionGenerationRef: { current: 0 }, promptRunIdRef: { current: 0 },
+    clientStateRef,
+    reduceClientEvent,
     setRetryInfo: (value) => { banner.current = value; },
     cancelEventStreamGrace() {}, setAgentRunning() {}, setAgentPhase() {}, dispatch() {},
   });
+  // The hook's applyClientState helper (stage REQ-02 step 2) mirrors the
+  // reducer slice onto the setStates; the banner test only tracks retryInfo.
+  context.applyClientState = (next) => {
+    clientStateRef.current = next;
+    context.setRetryInfo(next.retryInfo);
+  };
   return { handle: handler.runInContext(context), banner };
 }
 

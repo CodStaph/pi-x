@@ -471,6 +471,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const modelSwitchPendingRef = useRef(false);
   const draftKeyAliasesRef = useRef(new Map<string, string>());
   const sessionHookMountedRef = useSessionHookMounted();
+  // Shadow mirror of the reducer-owned slice (stage REQ-02 step 2): events
+  // dispatch through reduceClientEvent and the result is applied from here.
+  const clientStateRef = useRef<ClientSessionState>(INITIAL_CLIENT_STATE);
+  const applyClientState = (next: ClientSessionState) => {
+    clientStateRef.current = next;
+    sdkAgentActiveRef.current = next.sdkAgentActive;
+    agentRunningRef.current = next.agentRunning;
+    setAgentRunning(next.agentRunning);
+    setAgentPhase(next.agentPhase);
+    setRetryInfo(next.retryInfo);
+    setIsCompacting(next.isCompacting);
+    setCompactResult(next.compactResult);
+    setSummarizationRetry(next.summarizationRetry);
+  };
   // In-flight session reads, keyed by session id (or force:<id> for fresh reads).
   const loadFlightsRef = useRef(new Map<string, Promise<unknown>>());
   // Latest settled view state, readable from the unmount cleanup without
@@ -1504,10 +1518,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         if (event.isStreaming === true) {
           cancelEventStreamGrace();
-          sdkAgentActiveRef.current = true;
-          agentRunningRef.current = true;
-          setAgentRunning(true);
-          setAgentPhase({ kind: "waiting_model" });
+          applyClientState(reduceClientEvent(clientStateRef.current, event));
         }
         // (#1031 in upstream reads context usage here too, but that call belongs to
         // upstream's #1058 usage-refresh refactor, which is not ported.)
@@ -1515,14 +1526,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       case "agent_start":
         cancelEventStreamGrace();
-        sdkAgentActiveRef.current = true;
-        agentRunningRef.current = true;
-        setAgentRunning(true);
-        setAgentPhase({ kind: "waiting_model" });
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         // A retry's wait is over once its run starts, as pi's TUI shows it: the
         // successful auto_retry_end comes only with the retry's first complete
         // reply, which can stream for minutes.
-        setRetryInfo(null);
         dispatch({ type: "start" });
         break;
       case "agent_end":
@@ -1530,8 +1537,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // compacting, or continuing messages queued by extension handlers.
         // Keep the stream open until prompt_done/agent_settled and the idle grace.
         if (!agentRunningRef.current) break;
-        setAgentPhase(null);
-        setRetryInfo(null);
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         dispatch({ type: "end" });
         {
           // Capture identity before the async refresh: a slow response can
@@ -1569,7 +1575,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
         const sid = sessionIdRef.current;
         const wasRunning = settleUiStage();
-        setIsCompacting(false);
+        applyClientState(reduceClientEvent(clientStateRef.current, event));
         if (sid) {
           void loadSession(sid);
           scheduleEventStreamClose(sid);
@@ -1581,8 +1587,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         {
           const runId = promptRunIdRef.current;
           const promptWasPending = rpcPromptPendingRef.current;
-          rpcPromptPendingRef.current = false;
-          optimisticUserMessageKeyRef.current = null;
+          const settled = reduceClientEvent(clientStateRef.current, { type: "prompt_done" });
+          clientStateRef.current = settled;
+          rpcPromptPendingRef.current = settled.rpcPromptPending;
+          optimisticUserMessageKeyRef.current = settled.optimisticUserMessageKey;
           const firstNotification = notifyPromptStage(runId);
           if (!promptWasPending && !firstNotification) break;
 
