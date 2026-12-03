@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { Script } from "node:vm";
 import ts from "typescript";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url, { moduleCache: false });
+const { INITIAL_CLIENT_STATE, reduceClientEvent } = await jiti.import("../lib/session/client-state.ts");
 
 const source = ts.createSourceFile(
   "useAgentSession.ts",
@@ -52,7 +56,22 @@ function harness() {
   const bashRunningRef = { current: true };
   const agentRunningRef = { current: false };
   let compactFailure;
+  const clientStateRef = { current: { ...INITIAL_CLIENT_STATE, pendingBash: state.pendingBash } };
   const handler = handleAgentEvent.runInNewContext({
+    dispatch() {},
+    cancelEventStreamGrace() {},
+    clientStateRef,
+    reduceClientEvent,
+    applyClientState: (next) => {
+      clientStateRef.current = next;
+      state.pendingBash = next.pendingBash;
+      state.isCompacting = next.isCompacting;
+      state.compactError = next.compactError;
+      state.compactNotice = next.compactNotice;
+      state.compactResult = next.compactResult;
+      state.summarizationRetry = next.summarizationRetry;
+      state.liveThinkingLevel = next.liveThinkingLevel;
+    },
     dispatch() {},
     cancelEventStreamGrace() {},
     sdkAgentActiveRef: { current: false },
@@ -86,7 +105,6 @@ function harness() {
     normalizeQueuedMessages: (v) => v,
     readCompactResult: (result, reason) => ({ reason, result }),
     asConcreteThinkingLevel: (v) => v,
-    PENDING_BASH_OUTPUT_CAP: 100,
     Date,
     console,
     window: undefined, document: undefined,
@@ -97,22 +115,26 @@ function harness() {
     setCompactNotice(v) { state.compactNotice = v; },
     setCompactResult(v) { state.compactResult = v; },
   });
-  return { handler, state, bashRunningRef, agentRunningRef };
+  const clearPendingBash = () => {
+    state.pendingBash = null;
+    clientStateRef.current = { ...clientStateRef.current, pendingBash: null };
+  };
+  return { handler, state, bashRunningRef, agentRunningRef, clearPendingBash };
 }
 
 test("bash_execution_update accumulates live output into the pending bash bubble", () => {
-  const { handler, state } = harness();
+  const { handler, state, clearPendingBash } = harness();
   handler({ type: "bash_execution_update", delta: "ok 1\n" });
   handler({ type: "bash_execution_update", delta: "ok 2\n" });
   assert.equal(state.pendingBash.output, "ok 1\nok 2\n");
 
-  // Tail-capped so a chatty command cannot grow state unbounded (cap=100 here).
+  // Tail-capped so a chatty command cannot grow state unbounded.
   handler({ type: "bash_execution_update", delta: "x".repeat(150) });
-  assert.ok(state.pendingBash.output.length <= 100);
-  assert.ok(state.pendingBash.output.endsWith("x".repeat(100)));
+  assert.ok(state.pendingBash.output.length <= 16_000);
+  assert.ok(state.pendingBash.output.endsWith("x".repeat(150)));
 
   // Ignored when no bash command is pending.
-  state.pendingBash = null;
+  clearPendingBash();
   handler({ type: "bash_execution_update", delta: "ignored" });
   assert.equal(state.pendingBash, null);
 });

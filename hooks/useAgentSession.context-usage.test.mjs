@@ -9,22 +9,41 @@ const source = ts.createSourceFile(
   readFileSync(new URL("./useAgentSession.ts", import.meta.url), "utf8"),
   ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX,
 );
+// reconcileAgentState moved to lib/session/transport.ts (stage REQ-02 step 1).
+const transportSource = ts.createSourceFile(
+  "transport.ts",
+  readFileSync(new URL("../lib/session/transport.ts", import.meta.url), "utf8"),
+  ts.ScriptTarget.Latest, true, ts.ScriptKind.TS,
+);
 
-function compileHandler(name) {
+function compileHandler(name, file = source) {
   function find(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(file) === name) {
       return node.initializer.arguments[0];
+    }
+    if (ts.isFunctionDeclaration(node) && node.name.getText(file) === name) {
+      return node;
     }
     return ts.forEachChild(node, find);
   }
-  const handler = find(source);
+  const handler = find(file);
   assert.ok(handler, `handler ${name} not found`);
-  return new Script(ts.transpileModule(handler.getText(source), {
+  const text = handler.getText(file).startsWith("export ") ? handler.getText(file).slice(7) : handler.getText(file);
+  // A function declaration transpiled as-is evaluates to nothing; wrap it so
+  // runInNewContext hands back the callable.
+  const expression = ts.isFunctionDeclaration(handler) ? `(${text})` : text;
+  return new Script(ts.transpileModule(expression, {
     compilerOptions: { target: ts.ScriptTarget.ES2020 },
   }).outputText);
 }
 
-const reconcileScript = compileHandler("reconcileAgentState");
+const reconcileScript = new Script(ts.transpileModule(
+  transportSource.text.slice(
+    transportSource.text.indexOf("export interface AgentEventStreamDeps"),
+    transportSource.text.indexOf("/** The hook-mounted guard"),
+  ).replace(/^export /gm, "") + "\nreconcileAgentState;",
+  { compilerOptions: { target: ts.ScriptTarget.ES2020 } },
+).outputText);
 const sessionCommandScript = compileHandler("handleBuiltinSlashCommand");
 const oldUsage = { tokens: 50_000, contextWindow: 1_000_000, percent: 5 };
 const newUsage = { tokens: 120_000, contextWindow: 1_000_000, percent: 12 };
@@ -61,7 +80,7 @@ function harness({ response, stats, pending } = {}) {
   return {
     state,
     ...refs,
-    reconcile: reconcileScript.runInNewContext(globals),
+    reconcile: (sid) => reconcileScript.runInNewContext(globals)(sid, globals),
     sessionCommand: sessionCommandScript.runInNewContext(globals),
   };
 }
