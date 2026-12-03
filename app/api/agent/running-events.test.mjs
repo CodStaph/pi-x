@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const routeSource = readFileSync(new URL("./running/events/route.ts", import.meta.url), "utf8");
-const rpcManagerSource = readFileSync(new URL("../../../lib/rpc-manager.ts", import.meta.url), "utf8");
+const rpcManagerSource = readFileSync(new URL("../../../lib/session/wrapper.ts", import.meta.url), "utf8");
 const capabilitiesSource = readFileSync(new URL("../../../lib/pi/capabilities.ts", import.meta.url), "utf8");
 
 test("running SSE frames carry the session-list version for cross-window refresh", () => {

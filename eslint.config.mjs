@@ -3,6 +3,9 @@ import typescript from "eslint-config-next/typescript";
 
 const eslintConfig = [
   {
+    rules: { "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }] },
+  },
+  {
     ignores: [
       ".claude/**",
       ".next/**",

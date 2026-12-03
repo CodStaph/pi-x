@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-10-22",
+  "updatedAt": "2026-12-03",
   "note": "Ratchet for the SDK boundary; see scripts/measure-sdk-boundary.mjs and docs/architecture-improvement-plan.zh-CN.md (stage A5). Metrics may only go down.",
-  "reason": "Raised for two blind spots the ratchet itself had: lazy `await import(\"@earendil-works/…\")` was invisible (the export route and the startup warm-up use it), and root-level server files (instrumentation-node.ts) were not scanned at all. Those two are now counted, which is why the numbers went up by one file / two statements without any new dependency being added. The earlier raise (lib/migrations/index.ts needing getAgentDir) still stands.",
+  "reason": "Raised for stage C2-4 step 4: the command switch split into lib/session/commands/{prompt,session,tools,ui,bash}.ts. session.ts and tools.ts import the SDK (SessionManager for fork/clone, SlashCommandInfo/ToolInfo types) because the handlers construct sessions and read SDK types — the same imports the switch used to make in rpc-manager.ts, now in fork-owned modules. No new coupling; the relocation follows the code. Earlier raises still stand: the wrapper and start modules, lazy imports and root-level server files, and lib/migrations/index.ts.",
   "metrics": {
-    "sdkImportFiles": 73,
-    "sdkImportStatements": 92,
+    "sdkImportFiles": 77,
+    "sdkImportStatements": 96,
     "unsafeAssertions": 25
   }
 }

@@ -56,12 +56,18 @@ test("automation gear stays hidden while values are unknown (new session)", () =
 });
 
 test("server supports the automation command set end to end", () => {
-  const rpc = readFileSync(new URL("../lib/rpc-manager.ts", import.meta.url), "utf8");
-  for (const cmd of ["set_auto_compaction", "set_auto_retry", "set_steering_mode", "set_follow_up_mode", "abort_retry"]) {
-    assert.match(rpc, new RegExp(`case "${cmd}"`), cmd);
+  const rpc = readFileSync(new URL("../lib/session/commands/session.ts", import.meta.url), "utf8");
+  const tools = readFileSync(new URL("../lib/session/commands/tools.ts", import.meta.url), "utf8");
+  for (const cmd of ["set_auto_compaction", "set_auto_retry", "set_steering_mode", "set_follow_up_mode"]) {
+    const pascal = cmd.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
+    assert.match(tools, new RegExp(`handle${pascal}Command`), cmd);
   }
-  assert.match(rpc, /steeringMode: this\.inner\.steeringMode/);
-  assert.match(rpc, /followUpMode: this\.inner\.followUpMode/);
+  for (const cmd of ["abort_retry"]) {
+    const pascal = cmd.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
+    assert.match(rpc, new RegExp(`handle${pascal}Command`), cmd);
+  }
+  assert.match(rpc, /steeringMode: host\.inner\.steeringMode/);
+  assert.match(rpc, /followUpMode: host\.inner\.followUpMode/);
   const hook = readFileSync(new URL("../hooks/useAgentSession.ts", import.meta.url), "utf8");
   assert.match(hook, /type: "set_auto_compaction", enabled: change\.autoCompaction/);
   assert.match(hook, /type: "set_steering_mode", mode: change\.steeringMode/);

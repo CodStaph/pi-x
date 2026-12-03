@@ -225,8 +225,13 @@ const FORK_FEATURES = [
   },
   {
     name: "artifacts: normal sessions get the prompt section",
-    file: "lib/rpc-manager.ts",
+    file: "lib/session/start.ts",
     markers: ["createArtifactGuideExtension()"],
+  },
+  {
+    name: "session tool selection persists and rebuilds across the Chat-only boundary",
+    file: "lib/rpc-manager.ts",
+    markers: ["validateSessionToolSelection(requestedToolNames)", "appendSessionToolSelection(manager, toolNames)"],
   },
   {
     name: "artifacts: General settings has the artifacts switch",
