@@ -48,6 +48,23 @@ const eslintConfig = [
       }],
     },
   },
+  {
+    // REQ-04: the dependency direction is hooks → lib, never the reverse. A lib
+    // module importing a hook drags React and the whole client state machine
+    // into a layer the server bundles also trace. Shared types move down into
+    // lib/ (AgentPhase lives in lib/session/state.ts); the hook re-exports.
+    files: ["lib/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [
+          {
+            group: ["@/hooks/*"],
+            message: "lib/ must not import hooks; the dependency direction is hooks → lib. Move the shared type/helper down into lib/.",
+          },
+        ],
+      }],
+    },
+  },
 ];
 
 export default eslintConfig;

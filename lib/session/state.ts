@@ -32,6 +32,19 @@ export interface RetryState {
   max: number | null;
 }
 
+/**
+ * The phase the *browser* shows while the agent works — what `useAgentSession`
+ * exposes as `agentPhase` and `phaseLabel()` renders. Distinct from `SessionPhase`
+ * above (the wrapper's server-side machine): the client phase is driven by the
+ * event stream and only names what the user can see. It lives here, beside
+ * `SessionPhase`, so `lib/` never has to import upward from `hooks/` (REQ-04).
+ */
+export type AgentPhase =
+  | { kind: "waiting_model" }
+  | { kind: "running_command" }
+  | { kind: "running_tools"; tools: { id: string; name: string; progress?: string }[] }
+  | null;
+
 export type SessionPhase =
   | { kind: "idle" }
   /** A prompt was accepted but the SDK has not started a run yet. */

@@ -1,5 +1,6 @@
 import type { PiAgentMessage } from "../pi-types";
 import type { ToolResultMessage } from "../types";
+import type { AgentPhase } from "./state";
 import { CODEMODE_TOOL_NAME, getCodemodeProgress } from "../codemode-view";
 import { getToolExecutionProgress } from "../tool-execution-progress";
 
@@ -11,12 +12,6 @@ import { getToolExecutionProgress } from "../tool-execution-progress";
  * (notices, extension UI dialogs, session loads) stay in the hook and call the
  * reducer for the state slice they mutate.
  */
-
-export type AgentPhase =
-  | { kind: "waiting_model" }
-  | { kind: "running_command" }
-  | { kind: "running_tools"; tools: { id: string; name: string; progress?: string }[] }
-  | null;
 
 export interface RetryInfo {
   attempt: number;

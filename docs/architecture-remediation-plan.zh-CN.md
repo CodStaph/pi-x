@@ -29,7 +29,7 @@
 | REQ-01 | 本文档 §3.1 | 重构 | AC-01a/b/c（见 §3.1） | tsc 通过 + npm test 0 失败 | 拆分后行为变更（既有测试失败） | R2.1 | 未开始 |
 | REQ-02 | 本文档 §3.2 | 重构 | AC-02a/b/c | reducer 表驱动测试全绿 | 传输层持有业务 state | R2.2 | **已完成**（e8a9b003 + 3b9df86e，client-state.ts 纯函数 reducer + transport.ts 传输层外移） |
 | REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 🔄 **进行中**（持续；2026-12-04 本轮 77/96/25 → 59/70/10，断言达 ≤10 目标） |
-| REQ-04 | 本文档 §3.4 | 重构 | AC-04a/b | `grep 'from "@/hooks' lib` 为空 | 类型仍从 hook 导入 | R2.4 | 未开始 |
+| REQ-04 | 本文档 §3.4 | 重构 | AC-04a/b | `grep 'from "@/hooks' lib` 为空 | 类型仍从 hook 导入 | R2.4 | **已完成**（AgentPhase 下沉 `lib/session/state.ts`，hook re-export；ESLint `lib/**` 禁 `@/hooks/*` 规则挂载，证据 `results/R2.4/evidence.md`） |
 | REQ-05 | 本文档 §3.5 | 约束 | AC-05a/b | 写入点清单测试通过 | 未登记的新写入点 | R2.5 | 未开始 |
 | REQ-06 | 本文档 §3.6 | 清理 | AC-06a/b | 删除后 npm test 全绿 | 误删活跃引用模块 | R2.6 | 未开始 |
 | REQ-07 | 本文档 §3.7 | 扩展 | AC-07a/b | 并发表驱动测试通过 | 重复通知/误驱逐可复现 | R2.7 | 未开始 |
@@ -107,6 +107,8 @@
 |---|---|---|
 | AC-04a `grep -rn 'from "@/hooks' lib --include="*.ts"` 为空 | grep 退出码 1 | 仍有倒挂 import |
 | AC-04b ESLint 规则 `lib/**` 禁 `@/hooks/*` 生效（临时违规文件验证后删除） | lint 报错再通过 | 规则未挂载 |
+
+**2026-12-04 本轮（R2.4）**：唯一倒挂点 `lib/chat-phase-label.ts`（`AgentPhase` 从 `@/hooks/useAgentSession` 导入）消除。该类型此前在两处重复定义（hook 与 `lib/session/client-state.ts` 各一份，字节相同），统一下沉至 `lib/session/state.ts`（与 `SessionPhase` 同处），hook 侧 `export type { AgentPhase }` 保持公共 API；`client-state.ts` 改从 `./state` 导入。ESLint 新增 `files: ["lib/**/*.ts"]` 块，`no-restricted-imports` 禁 `@/hooks/*`（与 `lib/pi/**` SDK 边界块同风格）。验收：AC-04a grep 退出码 1；AC-04b 临时违规文件报 `no-restricted-imports` 后删除；tsc 0 错误；eslint 全量前后均为 23 problems（5 errors 为 transport.ts 既有，HEAD 对照同）；相关测试子集 11+61+51+24 全绿。全量套件并行负载下 retrieve/mcp-host 两文件的时序 flake 在 HEAD 对照下同样复现，与本轮无因果。证据：`results/R2.4/evidence.md`。
 
 ### 3.5 REQ-05：`globalThis` 状态清单落地（P2）
 
