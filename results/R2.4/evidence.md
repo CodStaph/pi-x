@@ -65,7 +65,7 @@ node --test lib/context-retrieval/retrieve.test.mjs
 ℹ tests 24  ℹ pass 24  ℹ fail 0
 ```
 
-全量 `npm test` 在并行负载下出现 1–4 个失败，全部集中于 `lib/context-retrieval/retrieve.test.mjs` 与 `lib/mcp-host.test.mjs` 两个时序敏感文件（失败子测试每次不同、单跑均全绿）。对照实验：`git stash` 掉本轮全部改动后跑全量，HEAD 同样失败 1 个（retrieve.test.mjs 另一子测试）——既有 flake，与 REQ-04 无因果路径（本轮改动为纯类型下沉 + lint 配置，类型在 jiti 下运行时擦除）。
+全量 `npm test` 在并行负载下出现 1–4 个失败，全部集中于 `lib/context-retrieval/retrieve.test.mjs` 与 `lib/mcp-host.test.mjs` 两个时序敏感文件（失败子测试每次不同、单跑均全绿）。对照实验：`git stash` 掉本轮全部改动后跑全量，HEAD 同样失败 1 个（retrieve.test.mjs 另一子测试）——既有 flake，与 REQ-04 无因果路径（本轮改动为纯类型下沉 + lint 配置，类型在 jiti 下运行时擦除）。**后续**：该 flake 类的根因（运行器无限并发过订阅 + 测试依赖真实墙钟）已在 R2.8 系统性治理，见 `results/R2.8/evidence.md`。
 
 ## 出口判据核对
 
