@@ -30,7 +30,7 @@
 | REQ-02 | 本文档 §3.2 | 重构 | AC-02a/b/c | reducer 表驱动测试全绿 | 传输层持有业务 state | R2.2 | **已完成**（e8a9b003 + 3b9df86e，client-state.ts 纯函数 reducer + transport.ts 传输层外移） |
 | REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 🔄 **进行中**（持续；2026-12-04 本轮 77/96/25 → 59/70/10，断言达 ≤10 目标） |
 | REQ-04 | 本文档 §3.4 | 重构 | AC-04a/b | `grep 'from "@/hooks' lib` 为空 | 类型仍从 hook 导入 | R2.4 | **已完成**（AgentPhase 下沉 `lib/session/state.ts`，hook re-export；ESLint `lib/**` 禁 `@/hooks/*` 规则挂载，证据 `results/R2.4/evidence.md`） |
-| REQ-05 | 本文档 §3.5 | 约束 | AC-05a/b | 写入点清单测试通过 | 未登记的新写入点 | R2.5 | 未开始 |
+| REQ-05 | 本文档 §3.5 | 约束 | AC-05a/b | 写入点清单测试通过 | 未登记的新写入点 | R2.5 | 🔄 **进行中**（AC-05a 落地：`test/state-guards/` 三守卫——globalThis 键清单 + 写入点清单（负例验证报警）+ 双进程隔离；AC-05b 手动协议已记录待人工执行，证据 `results/R2.5/evidence.md`） |
 | REQ-06 | 本文档 §3.6 | 清理 | AC-06a/b | 删除后 npm test 全绿 | 误删活跃引用模块 | R2.6 | 未开始 |
 | REQ-07 | 本文档 §3.7 | 扩展 | AC-07a/b | 并发表驱动测试通过 | 重复通知/误驱逐可复现 | R2.7 | 未开始 |
 | REQ-08 | 本文档 §3.8 | 治理 | AC-08a | 哨兵可全删且行为断言全绿 | 哨兵删除后回归逃逸 | R2.8 | 🔄 **进行中**（首项落地：全量套件时序 flake 治理——运行器并发绑核 + retrieve/mcp-host 测试与负载脱钩，证据 `results/R2.8/evidence.md`） |
@@ -118,6 +118,8 @@
 |---|---|---|
 | AC-05a 写入点清单测试：全仓 `~/.pi/agent/**` 写入点 ∈ 清单 ∪（锁/原子替换模式） | 新增测试通过 | 未登记写入点逃逸 |
 | AC-05b 桌面双进程（App + npx pi-web）手动验证会话列表/通知行为，结论入 `results/` | 验证记录 | 未验证即声明完成 |
+
+**2026-12-04 本轮（R2.5）**：`test/state-guards/`（新目录，与 merge-guards 同级，README 说明分类差异）。三个守卫：`global-keys.test.mjs`（string 键 40 + Symbol 键 20 + 协议键 2，扫描 lib/app/components/hooks，新增键未登记即失败、清单陈旧也失败）；`agent-dir-writers.test.mjs`（AC-05a——自识别写入者 ∈ 清单 ∪ {writePrivateFileAtomicSync/proper-lockfile}，清单 18 项带 ADR 0008 class 与理由；负例注入验证报警后还原）；`dual-process.test.mjs`（AC-05b 可执行半——双进程 globalThis 隔离、Symbol.for 键共享槽位不共享）。全量 `npm test` 3350/0 fail（并顺带修了同族 flake：搜索上限 520ms 是真实子进程超时，新增 `searchCapMs` 接缝供测试抬高）。**AC-05b 剩余**：桌面 App + npx pi-web 双进程手动协议（会话列表不互见、通知只达本服务器窗口、settings 锁串行化）已记录于 `results/R2.5/evidence.md` 待人工执行——需要 GUI，本环境不可执行，REQ-05 完成以前不声明。证据：`results/R2.5/evidence.md`。
 
 ### 3.6 REQ-06：会话读取层收敛（P2，3 天）
 

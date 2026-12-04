@@ -315,6 +315,14 @@ export interface RetrieveContextOptions {
   /** Injectable git runner (tests). */
   searchOptions?: SearchOptions;
   /**
+   * Effective cap for the main content search; defaults to the measured
+   * MAIN_SEARCH_CAP_MS (520 ms). The cap bounds one search's real
+   * wall time (a git subprocess timeout), so under the full suite's parallel
+   * load a tiny repo's grep can exceed it; tests that assert the search
+   * mechanism raise it. Product callers leave it unset.
+   */
+  searchCapMs?: number;
+  /**
    * Evaluation hook: receives every candidate's raw evidence before ranking.
    *
    * `scripts/fit-retrieval-weights.mjs` needs the same rows the ranker scored,
@@ -509,7 +517,7 @@ export async function retrieveContext(options: RetrieveContextOptions): Promise<
       applyHits(search.hits, query, signalFor, hitLines, filesByLowerPath, files.length);
       stats.contentSource = "walk";
     } else {
-      const searchTimeout = Math.min(searchTimeLeft(budget, 100), MAIN_SEARCH_CAP_MS);
+      const searchTimeout = Math.min(searchTimeLeft(budget, 100), options.searchCapMs ?? MAIN_SEARCH_CAP_MS);
       const termSearch = await searchWorkspace(
         realRoot,
         selectSearchTerms(query, { limit: MAX_GREP_TERMS, pathCounts: keywordCounts }),
