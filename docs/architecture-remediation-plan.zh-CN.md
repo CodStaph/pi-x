@@ -33,7 +33,7 @@
 | REQ-05 | 本文档 §3.5 | 约束 | AC-05a/b | 写入点清单测试通过 | 未登记的新写入点 | R2.5 | ✅ **完成**（AC-05a 守卫 + AC-05b 全层已执行：`test/state-guards/` 三守卫；`dual-server-protocol.mjs` 双服务器 13/13（HTTP+SSE）；`browser-protocol.mjs` 真 Chromium 9/9（侧栏渲染 A/B + web-push 投递：订阅→完成→VAPID 签名加密 POST 达假推送服务）。未测仅剩厂商跳 FCM/APNs——浏览器厂商的服务，非本应用。证据 `results/R2.5/evidence.md`） |
 | REQ-06 | 本文档 §3.6 | 清理 | AC-06a/b | 删除后 npm test 全绿、`npm run check:docs` 通过 | 误删活跃引用模块 | R2.6 | ✅ **完成**（AC-06a 两命令全绿：3325 pass/0 fail + 847 引用解析；AC-06b 五层数据流图入 `docs/agents/sessions.md`。删除前实证零生产调用——模块仅被自己的测试覆盖；连带更新：守卫清单移除 `__piSessionScanCache`、golden-set 干扰项换为仍存在的 `lib/session-data-cache.ts`、allowlist 收录两处历史记录。证据 `results/R2.6/evidence.md`） |
 | REQ-07 | 本文档 §3.7 | 扩展 | AC-07a/b | 并发表驱动测试通过 | 重复通知/误驱逐可复现 | R2.7 | ✅ **完成**（并发维度进 reducer：prompting/compacting/branch-summary 携带 queued 计数、prompt-queued 信号、agent-start 消费、agent-end/compaction-end/branch-summary-finished 保留——途中修掉一个真 bug：compaction-end 忽略 queued 会 settle 成 idle 违反 flags；通知去重服务端窗口语义（PI_WEB_PUSH_DEDUP_MS 30s 可注入）+ 测试化；busy 上限与回收阶梯入 docs/agents/state-authority.md。AC-07a 并发表 3 会话无串扰 + 无误驱逐 + 去重 5 例全绿（3334 pass/0 fail）。证据 results/R2.7/evidence.md） |
-| REQ-08 | 本文档 §3.8 | 治理 | AC-08a | 哨兵可全删且行为断言全绿 | 哨兵删除后回归逃逸 | R2.8 | 🔄 **进行中**（首项落地：全量套件时序 flake 治理——运行器并发绑核 + retrieve/mcp-host 测试与负载脱钩，证据 `results/R2.8/evidence.md`） |
+| REQ-08 | 本文档 §3.8 | 治理 | AC-08a | 哨兵可全删且行为断言全绿 | 哨兵删除后回归逃逸 | R2.8 | 🔄 **进行中**（首项：全量套件时序 flake 治理——运行器并发绑核 + retrieve/mcp-host 测试与负载脱钩；第二项（2026-12-06，R2.10）：rpc-manager.test.mjs 的 get_tools 哨兵改写为行为断言（假 host 真调用 handleGetToolsCommand）——`lib/session/commands/tools.ts` 哨兵自此全删且行为断言全绿，AC-08a 在该模块达成。证据 `results/R2.8/`、`results/R2.10/`） |
 | REQ-09 | 本文档 §3.9 | 卫生 | AC-09a/b | git status 无根目录垃圾 | 垃圾文件再次入库 | R2.9 | 未开始 |
 | REQ-10 | §7.2 规范强制 | 基建 | AC-10a/b/c | hook 拦截违规提交 | 违规提交成功入库 | R2.10 | 未开始 |
 
@@ -150,6 +150,8 @@
 **出口判据**：无量化门槛；信号 = 「某模块哨兵可全部删除且行为断言全绿」。
 
 **2026-12-04 首项（R2.8）**：发现于 REQ-04 验收——`npm test` 无限并发下 retrieve/mcp-host/mcp-sign-in 轮流 flake（失败集每次不同、单跑全绿、HEAD 对照同）。两层根因：运行器把 400+ 文件无限并发交给 `node --test`（过订阅）；两个测试用真实墙钟断言时序（检索管线预算降级是设计行为，测试未注入 API 已支持的 `now`）。修复：`run-tests.mjs` 并发绑 `os.availableParallelism()`（`PI_TEST_CONCURRENCY` 可覆盖）；`retrieve.test.mjs` 25 个调用点统一注入冻结时钟；`mcp-host.test.mjs` idle 测试窗口 20→200ms（另一处依赖快速触发的不动）。产品零改动。修复后三轮全量零失败（1m56s/2m48s/8m41s 三种并发档实测）。证据：`results/R2.8/evidence.md`。
+
+**2026-12-06 第二项（R2.10）**：`lib/rpc-manager.test.mjs` 的 get_tools 哨兵（匹配 tools.ts 源码的三处接线）改写为行为断言——用假 host（inner 回答 getAllTools/getActiveToolNames/agent.state）真调用 `handleGetToolsCommand`，断言返回形状：SDK 字段透传（name/exposure/parameters/sourceInfo）、hidden 过滤、declared 描述胜、active 计算、declarationHidden 标记。**`lib/session/commands/tools.ts` 的哨兵自此全部删除且行为断言全绿——REQ-08 信号在该模块达成**。其余 rpc-manager.test.mjs 哨兵（startup 编排顺序、wrapper 接线）转换需假 SDK 链，留待后续增量。
 
 ### 3.9 REQ-09：仓库卫生（P3，0.5 天）
 
