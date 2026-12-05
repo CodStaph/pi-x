@@ -129,8 +129,6 @@ const STRING_KEYS = {
   __piSessionPathCache: "session-reader",
   __piPathToSessionIdCache: "session-reader",
   __piSmCache: "session-reader",
-  // lib/session-scan.ts (test utility only; nothing reads its cache)
-  __piSessionScanCache: "session-scan",
   // lib/session-view-cache.ts
   __piSessionViewCache: "session-view-cache",
   // lib/subagent-runtime.ts

@@ -67,3 +67,47 @@ The streaming reply's `t/s` counts estimated tokens from when its first ones sho
 
 ## Exported session HTML
 - `/api/sessions/[id]/export` delegates to pi's export helper, then makes the generated HTML's recursive tree helpers iterative, so very deep linear sessions do not overflow the browser call stack.
+
+## Session read path — five layers and invalidation
+
+A session list read crosses five layers, each with its own cache and its own invalidation condition. Understanding which layer a change invalidates is what keeps cross-window views coherent (REQ-06).
+
+```
+disk (.jsonl files)
+  │  written by pi (this process) or the pi CLI (another process)
+  ▼
+[1] scanner — lib/session-reader.ts loadAllSessions()
+    │  reads each file's header + counts; the SDK's SessionManager is the
+    │  fallback for files it cannot parse
+  ▼
+[2] reader cache — globalThis.__piSessionListCache { data, ts, generation }
+    │  keyed on generation; TTL 30 s (SESSION_LIST_CACHE_TTL_MS)
+    │  coalescing: __piSessionListPromise shares one in-flight scan
+    ▼
+[3] data cache — lib/session-data-cache.ts (per session id)
+    │  full message data for one session; prefetch on sidebar hover
+    ▼
+[4] view cache — client SessionSidebar.tsx fetch state
+    │  cwd-guarded (a stale response for another project is dropped);
+    │  once a polled snapshot arrives it is the source of truth
+    ▼
+[5] revision — sessionListVersion counter (bumped per mutation)
+    │  polled by the client; a bump tells every window to refetch
+    ▼
+browser sidebar rows
+```
+
+**Invalidation conditions per layer:**
+
+| Layer | Invalidated when | Mechanism |
+|---|---|---|
+| [1] scanner | a file's mtime+size changes, or a new/deleted file | `loadAllSessions()` re-stats every file; `invalidateSessionManagerCache(filePath)` drops one file's SDK parse cache (delete/rename) |
+| [2] reader cache | any mutation in this process (rpc-manager turns, session start/delete), or TTL expiry, or `force` | `invalidateSessionListCache()` bumps `__piSessionListGeneration`; stale-generation results are discarded, not served |
+| [3] data cache | the session's file is rewritten (in-place rewrite keeps mtime) | keyed per session id; a rewrite invalidates through the reader's generation bump — the client refetches and overwrites |
+| [4] view cache | the client's own fetch resolves, or `sessionListVersion` differs from the last polled value | refetch on version bump; cwd guard drops cross-project staleness |
+| [5] revision | every mutation that changes the list (create/delete/rename/turn) | counter read by `/api/sessions`; cross-window: a file another process writes bumps it through the membership check (`checkSessionMembership` polls the sessions dir) |
+
+**Cross-process notes:**
+
+- Files another process (the pi CLI) writes are invisible to this process's caches: the reader cache is generation-keyed to this process's mutations only. The membership check (`checkSessionMembership`, 5 s cadence) is what bumps the revision for foreign writes — that is the cross-window signal, and it is why `/api/sessions` gains a row written by another server within one poll without any push.
+- The deleted scanner (an earlier incremental reader with its own per-file mtime+size cache, removed with REQ-06 after proving it had zero production callers — its own test exercised it, nothing read its output) had the same role; the reader layer above absorbed it. Removing it changed no behavior.

@@ -31,7 +31,7 @@
 | REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 🔄 **进行中**（持续；2026-12-04 本轮 77/96/25 → 59/70/10，断言达 ≤10 目标） |
 | REQ-04 | 本文档 §3.4 | 重构 | AC-04a/b | `grep 'from "@/hooks' lib` 为空 | 类型仍从 hook 导入 | R2.4 | **已完成**（AgentPhase 下沉 `lib/session/state.ts`，hook re-export；ESLint `lib/**` 禁 `@/hooks/*` 规则挂载，证据 `results/R2.4/evidence.md`） |
 | REQ-05 | 本文档 §3.5 | 约束 | AC-05a/b | 写入点清单测试通过 | 未登记的新写入点 | R2.5 | ✅ **完成**（AC-05a 守卫 + AC-05b 全层已执行：`test/state-guards/` 三守卫；`dual-server-protocol.mjs` 双服务器 13/13（HTTP+SSE）；`browser-protocol.mjs` 真 Chromium 9/9（侧栏渲染 A/B + web-push 投递：订阅→完成→VAPID 签名加密 POST 达假推送服务）。未测仅剩厂商跳 FCM/APNs——浏览器厂商的服务，非本应用。证据 `results/R2.5/evidence.md`） |
-| REQ-06 | 本文档 §3.6 | 清理 | AC-06a/b | 删除后 npm test 全绿 | 误删活跃引用模块 | R2.6 | 未开始 |
+| REQ-06 | 本文档 §3.6 | 清理 | AC-06a/b | 删除后 npm test 全绿、`npm run check:docs` 通过 | 误删活跃引用模块 | R2.6 | ✅ **完成**（AC-06a 两命令全绿：3325 pass/0 fail + 847 引用解析；AC-06b 五层数据流图入 `docs/agents/sessions.md`。删除前实证零生产调用——模块仅被自己的测试覆盖；连带更新：守卫清单移除 `__piSessionScanCache`、golden-set 干扰项换为仍存在的 `lib/session-data-cache.ts`、allowlist 收录两处历史记录。证据 `results/R2.6/evidence.md`） |
 | REQ-07 | 本文档 §3.7 | 扩展 | AC-07a/b | 并发表驱动测试通过 | 重复通知/误驱逐可复现 | R2.7 | 未开始 |
 | REQ-08 | 本文档 §3.8 | 治理 | AC-08a | 哨兵可全删且行为断言全绿 | 哨兵删除后回归逃逸 | R2.8 | 🔄 **进行中**（首项落地：全量套件时序 flake 治理——运行器并发绑核 + retrieve/mcp-host 测试与负载脱钩，证据 `results/R2.8/evidence.md`） |
 | REQ-09 | 本文档 §3.9 | 卫生 | AC-09a/b | git status 无根目录垃圾 | 垃圾文件再次入库 | R2.9 | 未开始 |
@@ -129,6 +129,8 @@
 |---|---|---|
 | AC-06a 删除后 `npm test` 全绿、`npm run check:docs` 通过 | 两命令 | 文档指针断链 |
 | AC-06b 数据流图覆盖 scanner/reader/view-cache/data-cache/revision 五层与失效条件 | 文档章节 | 图缺层 |
+
+**2026-12-06 完成（R2.6）**：删除前实证——`scanAllSessions`/`invalidateScannedSession` 零生产调用，模块仅被自己的专属测试覆盖。连带更新三处：`test/state-guards/global-keys.test.mjs` 守卫清单移除 `__piSessionScanCache`；golden-set 的干扰项（正确答案不该打开的路径）换为仍存在的 `lib/session-data-cache.ts`——删除后原干扰项失效；`scripts/doc-link-allowlist.json` 收录两处历史记录引用（merge-history 的合并史、计划文档的删除目标句）。AC-06a 两命令全绿（3325 pass/0 fail、847 引用解析）；AC-06b 五层数据流图（scanner/reader/data-cache/view-cache/revision + 失效条件表 + 跨进程注记）入 `docs/agents/sessions.md`。
 
 ### 3.7 REQ-07：多会话并发语义（P2，依赖 REQ-02）
 
