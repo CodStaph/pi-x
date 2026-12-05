@@ -43,15 +43,50 @@ $ git checkout -- lib/models-cache.ts
 ℹ pass 4  ℹ fail 0
 ```
 
-### AC-05b 双进程隔离（可执行半）
+### AC-05b 双进程隔离（已执行——HTTP 层）
+
+`results/R2.5/dual-server-protocol.mjs` 启动两个真实服务器（A：`next dev`；B：构建产物
+`next start`——正是桌面 launcher 运行的形状），共享一个 scratch agent 目录
+（`PI_CODING_AGENT_DIR`，真实 `~/.pi/agent` 全程未触碰），种子化假 key + 最小
+models.json（A 的会话首轮以 401 快速失败——隔离声称不需要一个成功的轮次）：
 
 ```
-$ node --test test/state-guards/dual-process.test.mjs
-ℹ tests 2  ℹ pass 2  ℹ fail 0
+$ node results/R2.5/dual-server-protocol.mjs
+PASS  A creates a session
+PASS  A's own list catches up to its session (its own view) — scanner caught up
+PASS  B's running set does NOT contain A's session
+PASS  B's list shows A's session row
+PASS  B's list shows A's session after the flush
+PASS  B still does not see A's session as running
+PASS  both concurrent default writes accepted
+PASS  settings.json is complete JSON after concurrent writes
+PASS  both servers read the same default back
+PASS  both concurrent models.json writes accepted
+PASS  models.json is complete after concurrent writes
+11/11 checks passed
 ```
 
-两个进程各自只看到自己的 `__piProbe` 值；Symbol.for 键进程内共享、槽位不共享——正是
-mcp-status / scheduled-task 注册表的形状。
+**实测行为发现**（比声称更强/更具体的证据）：
+
+1. **运行集合隔离**：A 的会话在 A 侧进入运行集合（rpc 在途），B 的
+   `/api/agent/running` 始终不含它——广播不跨进程，ADR 0008 规则 1 成立。
+2. **会话列表各自节奏收敛磁盘**：B 的冷扫**立即**看到 A 新建的会话行；A 自己的
+   列表（索引驱动）滞后数秒直到其扫描器追上——两个视图都收敛到磁盘，但节奏
+   不同。这不是缺陷，是「各自增量索引」的直接后果。
+3. **locked 类并发写**（settings.json，proper-lockfile）：两服务器同时写不同
+   默认模型 → 文件完整 JSON、两服务器读回一致值——锁串行化成立。
+4. **atomic 类并发写**（models.json，LWW）：两服务器同时写不同 provider →
+   文件完整、恰好一个 provider 存活（后写者赢）——永不为半写状态成立。
+
+**仍需人工的剩余步骤**（需要浏览器 GUI + web-push 订阅）：侧栏对上述响应的
+渲染、浏览器收到的 SSE 帧（`session_info_changed`/`sessionListVersion` bump
+不跨进程）、web-push 通知只达连接本服务器的窗口。协议与本次执行记录见
+`dual-server-protocol.mjs` 头部说明与上表。
+
+**已静态核实的相关面**：settings/auth/mcp 走 proper-lockfile（class 1）；
+models/agents/desktop/scheduled/migrations 走 writePrivateFileAtomicSync
+（class 2）；sessions 与 runs.jsonl append-only（class 3）——由
+`agent-dir-writers.test.mjs` 持续强制。
 
 ### 全量套件
 
@@ -72,23 +107,12 @@ $ npm test
 `searchCapMs` 接缝（产品默认不变，测试抬高），该测试传 30s。tsc 0 错误，
 retrieve 单跑 24/24。
 
-## AC-05b 剩余的手动验证协议（未执行——需要 GUI + 两个服务器）
+### AC-05b 可执行半（机制）
 
-按 AC-05b 的手动场景，本环境无法执行（桌面 Tauri 应用 + 独立 `npx pi-web` 服务器 +
-GUI 观察），记录协议供人工执行：
+```
+$ node --test test/state-guards/dual-process.test.mjs
+ℹ tests 2  ℹ pass 2  ℹ fail 0
+```
 
-1. 启动桌面应用（一个端口）与 `npx pi-web`（另一个端口），指向同一 `~/.pi/agent`。
-2. 在**桌面窗口**新建会话并跑一轮；确认 `npx pi-web` 窗口的侧栏：
-   - 会话列表**不**显示桌面窗口的会话（各自注册表 + 各自增量扫描索引，ADR 0008 规则 1）；
-     会话文件 flush 后经磁盘扫描出现（mergeSessionLists 的 runtime 行合并只覆盖本进程）。
-   - `session_info_changed` 的 `sessionListVersion` bump 不会跨进程推送（running 广播
-     只达本服务器连接的窗口）。
-3. 反向：在 `npx pi-web` 跑一轮，桌面窗口同样看不到运行状态。
-4. 通知：web-push 订阅存在各进程自己的 desktop/*.json；通知只达连接本服务器的窗口。
-5. 并发写：两个进程同时编辑 settings.json（locked 类）——proper-lockfile 应串行化；
-   models.json 类（atomic LWW）允许丢失一方更新但文件永不为半写状态。
-6. 结论（通过/不通过 + 现象）记回本文件，REQ-05 才能标完成。
-
-**已静态核实的相关面**：settings/auth/mcp 走 proper-lockfile（class 1）；models/agents/
-desktop/scheduled/migrations 走 writePrivateFileAtomicSync（class 2）；sessions 与
-runs.jsonl append-only（class 3）——由 `agent-dir-writers.test.mjs` 持续强制。
+两个进程各自只看到自己的 `__piProbe` 值；Symbol.for 键进程内共享、槽位不共享——正是
+mcp-status / scheduled-task 注册表的形状。系统级行为见上一节的双服务器执行。
