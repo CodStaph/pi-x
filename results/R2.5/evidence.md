@@ -43,7 +43,7 @@ $ git checkout -- lib/models-cache.ts
 ℹ pass 4  ℹ fail 0
 ```
 
-### AC-05b 双进程隔离（已执行——HTTP + SSE 层）
+### AC-05b 双进程隔离（已执行——HTTP + SSE + 浏览器层）
 
 `results/R2.5/dual-server-protocol.mjs` 启动两个真实服务器（A：原树 `next dev`；
 B：树副本上的 `next dev`——副本隔离 `.next`，两个 dev 服务器互不争锁；构建产物
@@ -83,15 +83,44 @@ PASS  models.json is complete after concurrent writes
 4. **atomic 类并发写**（models.json，LWW）：两服务器同时写不同 provider →
    文件完整、恰好一个 provider 存活（后写者赢）——永不为半写状态成立。
 
-**仍需人工的剩余步骤**（需要浏览器 + web-push 订阅）：
+**仍需人工的剩余步骤**：无——两项浏览器层事项均已执行（见下）。
 
-1. **侧栏渲染**：对上述响应的 UI 呈现——响应本身已验证（上面的检查），渲染是
-   React 组件行为，已有组件测试覆盖（`hooks/useAgentSession.test.mjs` 等）；
-   人工步骤是视觉确认。
-2. **web-push 实际投递**：机制半已验证——订阅存共享 `web-push.json`（class 2
-   原子写，清单强制），通知器是本进程 globalThis 状态（`dual-process.test.mjs`），
-   触发是本进程 running 集合（SSE 检查：B 永不收到 A 的会话帧）。剩余：真实浏览器
-   订阅 + 实际收到推送（需 VAPID + service worker + 浏览器）。
+### 浏览器层两项（已执行——`results/R2.5/browser-protocol.mjs`，真 Chromium）
+
+Playwright Chromium（完整版，headless shell 未装）驱动两个服务器：
+
+```
+$ node results/R2.5/browser-protocol.mjs
+PASS  push config exposes a VAPID public key — len 87
+PASS  subscription accepted through the real route — status 200
+PASS  A creates a session — status 200
+PASS  session turn fired — status 200
+PASS  A's sidebar renders the new session row — pi-ac05b-cwd-9sirnM
+PASS  B's sidebar renders the same session row (idle) — pi-ac05b-cwd-9sirnM
+PASS  fake push service received the notification POST — content-type application/octet-stream
+PASS  the POST carries the VAPID authorization — authorization vapid t=eyJ0eXAi…
+PASS  the payload is a non-empty encrypted body — 268 bytes
+9/9 checks passed
+```
+
+1. **侧栏渲染**：A 的侧栏渲染新会话行；B 的侧栏渲染同一行（idle——磁盘扫描）但
+   永不作为运行中。截图 `results/R2.5/sidebar-a.png` / `sidebar-b.png` 为视觉证据。
+   （运行中状态的缺席由 HTTP/SSE 检查覆盖。）
+2. **web-push 投递管道**：订阅经真实 `/api/push/subscribe` 路由（**先于**轮次——
+   完成通知在触发时读订阅表）；会话以真实凭证跑完一轮（假 key 会让会话卡在 busy
+   状态、完成回调不触发——这是脚本发现的行为）；假推送服务（本地 HTTPS，自签证书，
+   服务器以 `NODE_TLS_REJECT_UNAUTHORIZED=0` 运行）收到 **VAPID 签名的加密 POST**
+   （268 字节，application/octet-stream——负载按 web-push 规范用订阅密钥加密，
+   只有订阅浏览器可读；投递证明是 POST 本身 + VAPID 授权头）。**未测的仅剩厂商
+   跳**（FCM/APNs）——那是浏览器厂商的服务，不是本应用的。
+
+**过程中发现的三个测试侧要点**（非产品缺陷）：
+
+- `next build` 配置加载器故障（上一节）；
+- Turbopack 拒绝跨项目根/跨盘的 node_modules 符号链接 → 树副本真复制；
+- Node tls 的 PEM 加载器拒绝 8.3 短名临时目录的**路径**形式，须传**内容**字符串。
+- webpush 发送前校验订阅密钥（p256dh 须为合法 P-256 点，65 字节）——假订阅
+  密钥须由真实 EC 密钥对导出，否则发送在加密前静默失败（通知器内被吞）。
 
 **已静态核实的相关面**：settings/auth/mcp 走 proper-lockfile（class 1）；
 models/agents/desktop/scheduled/migrations 走 writePrivateFileAtomicSync
