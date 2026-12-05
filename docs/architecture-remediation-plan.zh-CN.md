@@ -30,7 +30,7 @@
 | REQ-02 | 本文档 §3.2 | 重构 | AC-02a/b/c | reducer 表驱动测试全绿 | 传输层持有业务 state | R2.2 | **已完成**（e8a9b003 + 3b9df86e，client-state.ts 纯函数 reducer + transport.ts 传输层外移） |
 | REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 🔄 **进行中**（持续；2026-12-04 本轮 77/96/25 → 59/70/10，断言达 ≤10 目标） |
 | REQ-04 | 本文档 §3.4 | 重构 | AC-04a/b | `grep 'from "@/hooks' lib` 为空 | 类型仍从 hook 导入 | R2.4 | **已完成**（AgentPhase 下沉 `lib/session/state.ts`，hook re-export；ESLint `lib/**` 禁 `@/hooks/*` 规则挂载，证据 `results/R2.4/evidence.md`） |
-| REQ-05 | 本文档 §3.5 | 约束 | AC-05a/b | 写入点清单测试通过 | 未登记的新写入点 | R2.5 | 🔄 **接近完成**（AC-05a + AC-05b HTTP 层已执行：`test/state-guards/` 三守卫 + `dual-server-protocol.mjs` 双服务器实测 11/11——运行集合隔离、各自节奏收敛磁盘、locked/atomic 并发写均验证；仅余 GUI 层人工步骤：侧栏渲染、SSE 帧、web-push 投递，证据 `results/R2.5/evidence.md`） |
+| REQ-05 | 本文档 §3.5 | 约束 | AC-05a/b | 写入点清单测试通过 | 未登记的新写入点 | R2.5 | 🔄 **接近完成**（AC-05a + AC-05b 已执行：`test/state-guards/` 三守卫 + `dual-server-protocol.mjs` 双服务器实测 13/13——运行集合隔离、SSE 帧不跨进程、各自节奏收敛磁盘、locked/atomic 并发写均验证；仅余浏览器层：侧栏视觉确认 + web-push 实际投递，证据 `results/R2.5/evidence.md`） |
 | REQ-06 | 本文档 §3.6 | 清理 | AC-06a/b | 删除后 npm test 全绿 | 误删活跃引用模块 | R2.6 | 未开始 |
 | REQ-07 | 本文档 §3.7 | 扩展 | AC-07a/b | 并发表驱动测试通过 | 重复通知/误驱逐可复现 | R2.7 | 未开始 |
 | REQ-08 | 本文档 §3.8 | 治理 | AC-08a | 哨兵可全删且行为断言全绿 | 哨兵删除后回归逃逸 | R2.8 | 🔄 **进行中**（首项落地：全量套件时序 flake 治理——运行器并发绑核 + retrieve/mcp-host 测试与负载脱钩，证据 `results/R2.8/evidence.md`） |
@@ -119,7 +119,7 @@
 | AC-05a 写入点清单测试：全仓 `~/.pi/agent/**` 写入点 ∈ 清单 ∪（锁/原子替换模式） | 新增测试通过 | 未登记写入点逃逸 |
 | AC-05b 桌面双进程（App + npx pi-web）手动验证会话列表/通知行为，结论入 `results/` | 验证记录 | 未验证即声明完成 |
 
-**2026-12-04 本轮（R2.5）**：`test/state-guards/`（新目录，与 merge-guards 同级，README 说明分类差异）。三个守卫：`global-keys.test.mjs`（string 键 40 + Symbol 键 20 + 协议键 2，扫描 lib/app/components/hooks，新增键未登记即失败、清单陈旧也失败）；`agent-dir-writers.test.mjs`（AC-05a——自识别写入者 ∈ 清单 ∪ {writePrivateFileAtomicSync/proper-lockfile}，清单 18 项带 ADR 0008 class 与理由；负例注入验证报警后还原）；`dual-process.test.mjs`（机制半）。全量 `npm test` 3350/0 fail（并顺带修了同族 flake：搜索上限 520ms 是真实子进程超时，新增 `searchCapMs` 接缝供测试抬高）。**AC-05b 已执行（HTTP 层）**：`results/R2.5/dual-server-protocol.mjs` 起两个真实服务器（dev + 构建产物/桌面 launcher 形状）共享 scratch agent 目录，实测 11/11——运行集合不跨进程、会话列表各自节奏收敛磁盘、settings 锁串行化、models.json LWW 永不为半写。**仅余 GUI 层人工**：侧栏渲染、浏览器 SSE 帧、web-push 投递（需浏览器 + 订阅）。证据：`results/R2.5/evidence.md`。
+**2026-12-04 本轮（R2.5）**：`test/state-guards/`（新目录，与 merge-guards 同级，README 说明分类差异）。三个守卫：`global-keys.test.mjs`（string 键 40 + Symbol 键 20 + 协议键 2，扫描 lib/app/components/hooks，新增键未登记即失败、清单陈旧也失败）；`agent-dir-writers.test.mjs`（AC-05a——自识别写入者 ∈ 清单 ∪ {writePrivateFileAtomicSync/proper-lockfile}，清单 18 项带 ADR 0008 class 与理由；负例注入验证报警后还原）；`dual-process.test.mjs`（机制半）。全量 `npm test` 3350/0 fail（并顺带修了同族 flake：搜索上限 520ms 是真实子进程超时，新增 `searchCapMs` 接缝供测试抬高）。**AC-05b 已执行（HTTP + SSE 层）**：`results/R2.5/dual-server-protocol.mjs` 起两个真实服务器（原树 dev + 树副本 dev——Turbopack 拒绝跨项目根符号链接），共享 scratch agent 目录，实测 13/13——运行集合不跨进程、**SSE 帧不跨进程**（A 的流携带自己的会话帧，B 的流永不携带）、会话列表各自节奏收敛磁盘、settings 锁串行化、models.json LWW 永不为半写。**仅余浏览器层**：侧栏视觉确认（响应已验证，渲染由组件测试覆盖）+ web-push 实际投递（机制半已验证：共享订阅文件 + 本进程通知器 + 本进程触发；实际推送需真实浏览器订阅）。**环境发现**：本环境 `next build` 配置加载器故障（TS/JS 配置均不加载 → generateBuildId undefined → 构建死在 webpack 前），`next dev` 不受影响——桌面 release 构建需单独排查。证据：`results/R2.5/evidence.md`。
 
 ### 3.6 REQ-06：会话读取层收敛（P2，3 天）
 

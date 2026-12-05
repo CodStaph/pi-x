@@ -18,9 +18,13 @@
  *never touched.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, readdirSync, writeFileSync, statSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRootUrl = new URL("../../", import.meta.url);
+const repoRoot = fileURLToPath(repoRootUrl);
 
 const agentDir = process.argv[2] ?? mkdtempSync(join(tmpdir(), "pi-ac05b-agent-"));
 const projectCwd = process.argv[3] ?? mkdtempSync(join(tmpdir(), "pi-ac05b-cwd-"));
@@ -71,8 +75,12 @@ function check(name, ok, detail) {
 }
 
 const servers = [];
-const keepBuild = process.argv.includes("--keep");
 const stderrTails = new Map();
+// On the same drive as the repo: Turbopack rejects node_modules symlinks that
+// cross drives ("points out of the filesystem root"), so the copy must live
+// beside D:\systool\Harness\pix, not under the C: temp dir.
+const harnessRoot = fileURLToPath(new URL("../", repoRootUrl));
+const copyDir = join(harnessRoot, ".ac05b-copy");
 try {
   console.log(`agent dir: ${agentDir}`);
   console.log(`project cwd: ${projectCwd}`);
@@ -101,40 +109,57 @@ try {
   // next.config.ts swaps to for PI_WEB_DESKTOP_BUILD=1 — gitignored). That is
   // the shape the desktop launcher actually runs, and it keeps B off the dev
   // lock A holds. Two `next dev` instances cannot share one .next.
-  const builtDir = ".next-desktop";
-  const manifestPath = join(builtDir, "routes-manifest.json");
-  let manifestHealthy = false;
-  if (existsSync(manifestPath)) {
+  // Server B runs `next dev` from a COPY of the tree (its own .next, so the two
+  // dev servers never contend for one dev lock). Only the source copies —
+  // node_modules is a junction, src-tauri/target is 13G of Tauri artifacts.
+  // (next build is currently broken in this environment: Next's config loader
+  // loads neither next.config.ts nor .js, so generateBuildId is undefined and
+  // the build dies before webpack.)
+  const copyExists = existsSync(join(copyDir, "next.config.ts"));
+  const copyNodeModules = join(copyDir, "node_modules");
+  if (!copyExists) {
+    console.log("preparing server B's tree copy…");
+    // Remove a leftover node_modules junction BEFORE the recursive wipe: a
+    // recursive rm through a junction can follow it into the real node_modules.
     try {
-      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-      manifestHealthy = Array.isArray(manifest.dataRoutes) && Array.isArray(manifest.pages);
+      rmSync(join(copyDir, "node_modules"), { force: true });
     } catch {}
-  }
-  if (!manifestHealthy) {
-    if (existsSync(join(builtDir, "BUILD_ID"))) {
-      console.log("build output is incomplete — rebuilding server B…");
-      rmSync(builtDir, { recursive: true, force: true });
+    rmSync(copyDir, { recursive: true, force: true });
+    mkdirSync(copyDir, { recursive: true });
+    const entries = readdirSync(repoRoot, { withFileTypes: true });
+    for (const entry of entries) {
+      if (["node_modules", ".next", ".next-desktop", ".git", "src-tauri", "test-results", "demo"].includes(entry.name)) continue;
+      cpSync(join(repoRoot, entry.name), join(copyDir, entry.name), { recursive: true });
     }
-    console.log("building server B output (one-time, into .next-desktop)…");
-    const build = spawnSync(
-      process.execPath,
-      ["node_modules/next/dist/bin/next", "build", "--webpack"],
-      {
-        cwd: process.cwd(),
-        env: (({ NODE_ENV, __NEXT_PRIVATE_ORIGIN, __NEXT_PRIVATE_STANDALONE_CONFIG, ...rest }) => ({
-          ...rest,
-          PI_WEB_DESKTOP_BUILD: "1",
-        }))(process.env),
-        stdio: "inherit",
-      },
-    );
-    if (build.status !== 0) throw new Error("server B build failed");
+    // src-tauri is skipped above (13G of artifacts); its desktop package
+    // manifest is restored right after this block.
+  }
+  // src-tauri is 13G of Tauri artifacts; only its desktop package manifest is
+  // imported (lib/branding.ts), so keep that one file present in the copy.
+  const tauriSrc = join(repoRoot, "src-tauri");
+  if (existsSync(join(tauriSrc, "pi-agent-desktop-package.json"))) {
+    mkdirSync(join(copyDir, "src-tauri"), { recursive: true });
+    cpSync(join(tauriSrc, "pi-agent-desktop-package.json"), join(copyDir, "src-tauri", "pi-agent-desktop-package.json"));
+  }
+  // node_modules must be a REAL directory inside the copy: Turbopack rejects
+  // symlinks that leave the project root ("points out of the filesystem
+  // root"), which a junction would be.
+  let copyNodeModulesReal = false;
+  try {
+    copyNodeModulesReal = statSync(copyNodeModules).isDirectory() && !lstatSync(copyNodeModules).isSymbolicLink();
+  } catch {}
+  if (!copyNodeModulesReal) {
+    console.log("copying node_modules into server B's tree…");
+    try {
+      rmSync(copyNodeModules, { recursive: true, force: true });
+    } catch {}
+    cpSync(join(repoRoot, "node_modules"), copyNodeModules, { recursive: true });
   }
 
   const started = [];
   for (const [label, port, mode] of [
     ["A", PORT_A, "dev"],
-    ["B", PORT_B, "start"],
+    ["B", PORT_B, "dev"],
   ]) {
     const args = [
       "node_modules/next/dist/bin/next",
@@ -145,14 +170,12 @@ try {
       "127.0.0.1",
     ];
     const server = spawn(process.execPath, args, {
-      cwd: process.cwd(),
+      cwd: label === "A" ? repoRoot : copyDir,
       // The desktop shell exports these and a fresh next dev dies on them;
       // a normal terminal never sets them, so they are simply absent.
       env: (({ NODE_ENV, __NEXT_PRIVATE_ORIGIN, __NEXT_PRIVATE_STANDALONE_CONFIG, ...rest }) => ({
         ...rest,
         PI_CODING_AGENT_DIR: agentDir,
-        // B reads its distDir from the config's desktop branch.
-        ...(mode === "start" ? { PI_WEB_DESKTOP_BUILD: "1" } : {}),
       }))(process.env),
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -193,17 +216,50 @@ try {
   if (!sessionId) console.log(`create body keys: ${Object.keys(created.body).join(", ")}`);
   console.log(`session ${sessionId}`);
 
+  // Subscribe to both servers' running-event streams BEFORE the prompt fires:
+  // the claim is that A's session-start frame reaches A's stream and never
+  // B's. SSE is plain HTTP — no browser needed for this half.
+  const sseA = await fetch(`${BASE_A}/api/agent/running/events`);
+  const sseB = await fetch(`${BASE_B}/api/agent/running/events`);
+  const readerA = sseA.body.getReader();
+  const readerB = sseB.body.getReader();
+  const decoder = new TextDecoder();
+  async function readFrames(reader, durationMs) {
+    const frames = [];
+    const deadline = Date.now() + durationMs;
+    let buffer = "";
+    while (Date.now() < deadline) {
+      const { value, done } = await Promise.race([
+        reader.read(),
+        sleep(deadline - Date.now() + 1).then(() => ({ value: undefined, done: true })),
+      ]);
+      if (done || !value) break;
+      buffer += decoder.decode(value);
+      let index;
+      while ((index = buffer.indexOf("\n\n")) >= 0) {
+        const chunk = buffer.slice(0, index);
+        buffer = buffer.slice(index + 2);
+        const data = chunk.split("\n").filter((line) => line.startsWith("data: ")).map((line) => line.slice(6));
+        if (data.length > 0) {
+          try {
+            frames.push(JSON.parse(data.join("\n")));
+          } catch {}
+        }
+      }
+    }
+    return frames;
+  }
+
   // The prompt with the fake key fails fast (401); the session is running
-  // for that roundtrip. Fire it without awaiting and poll A's running set
-  // while the window is open.
+  // for that roundtrip. Fire it without awaiting.
   const turn = postJson(BASE_A, `/api/agent/${sessionId}`, { type: "prompt", message: "say hi" });
-  let sawRunning = false;
   // The running set is rpc-manager's in-flight set, fed by this process's own
   // registry: a session enters it while its turn is in flight. With the fake
   // key the turn fails in one roundtrip — a window tighter than any poll can
-  // catch — so A-side membership is asserted structurally (A's own session
-  // list carries the session; the process sees its own registry by
-  // construction), and the executable claim is the B-side absence below.
+  // catch — so A-side membership is asserted via its SSE frame below (the
+  // subscribe-before-snapshot ordering queues the transition frame even
+  // though the window is brief), and the executable claim is the B-side
+  // absence of that frame.
   // A's own list is index-driven and lags its own creation by a scan; B's
   // cold scan sees the file immediately. Both converge on disk at their own
   // pace — the per-process view claim. Poll A until its scanner catches up.
@@ -224,10 +280,30 @@ try {
   await turn;
   const runningB = await getJson(BASE_B, "/api/agent/running");
   check(
-    "B's running set does NOT contain A's session",
+    "B's running snapshot does NOT contain A's session",
     !(runningB.body.runningSessionIds ?? []).includes(sessionId),
     JSON.stringify(runningB.body.runningSessionIds ?? runningB.body),
   );
+
+  // A's stream must carry a frame for its own session (the transition was
+  // queued at subscribe time); B's stream must never carry A's session id —
+  // its frames (if any, from its own scanner) carry only its own view.
+  const framesA = await readFrames(readerA, 15_000);
+  const aFrame = framesA.find((frame) => (frame.runningSessionIds ?? []).includes(sessionId));
+  check(
+    "A's SSE stream carries its own session's frame",
+    aFrame !== undefined,
+    aFrame ? `sessionListVersion ${aFrame.sessionListVersion}` : `frames ${framesA.length}, none for the session`,
+  );
+  const framesB = await readFrames(readerB, 8_000);
+  const bLeak = framesB.filter((frame) => (frame.runningSessionIds ?? []).includes(sessionId));
+  check(
+    "B's SSE stream never carries A's session",
+    bLeak.length === 0,
+    bLeak.length === 0 ? `B frames ${framesB.length} (its own view only)` : `leaked ${bLeak.length} frame(s)`,
+  );
+  await sseA.body.cancel().catch(() => {});
+  await sseB.body.cancel().catch(() => {});
 
   // 3. B's session list: the row exists (pi writes the session file at
   //    creation), but B's view of it carries no running state — the contrast
@@ -330,6 +406,10 @@ if (failed.length > 0) {
 // inspected; pass --keep to keep them, otherwise they are removed.
 if (!process.argv.includes("--keep")) {
   try {
+    try {
+      rmSync(join(copyDir, "node_modules"), { force: true });
+    } catch {}
+    rmSync(copyDir, { recursive: true, force: true });
     rmSync(agentDir, { recursive: true, force: true });
     rmSync(projectCwd, { recursive: true, force: true });
   } catch {}

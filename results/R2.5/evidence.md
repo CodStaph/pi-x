@@ -43,18 +43,21 @@ $ git checkout -- lib/models-cache.ts
 ℹ pass 4  ℹ fail 0
 ```
 
-### AC-05b 双进程隔离（已执行——HTTP 层）
+### AC-05b 双进程隔离（已执行——HTTP + SSE 层）
 
-`results/R2.5/dual-server-protocol.mjs` 启动两个真实服务器（A：`next dev`；B：构建产物
-`next start`——正是桌面 launcher 运行的形状），共享一个 scratch agent 目录
-（`PI_CODING_AGENT_DIR`，真实 `~/.pi/agent` 全程未触碰），种子化假 key + 最小
-models.json（A 的会话首轮以 401 快速失败——隔离声称不需要一个成功的轮次）：
+`results/R2.5/dual-server-protocol.mjs` 启动两个真实服务器（A：原树 `next dev`；
+B：树副本上的 `next dev`——副本隔离 `.next`，两个 dev 服务器互不争锁；构建产物
+方案因本环境 `next build` 配置加载器故障不可用，见下），共享一个 scratch agent
+目录（`PI_CODING_AGENT_DIR`，真实 `~/.pi/agent` 全程未触碰），种子化假 key +
+最小 models.json（A 的会话首轮以 401 快速失败——隔离声称不需要一个成功的轮次）：
 
 ```
 $ node results/R2.5/dual-server-protocol.mjs
 PASS  A creates a session
 PASS  A's own list catches up to its session (its own view) — scanner caught up
-PASS  B's running set does NOT contain A's session
+PASS  B's running snapshot does NOT contain A's session
+PASS  A's SSE stream carries its own session's frame — sessionListVersion 2
+PASS  B's SSE stream never carries A's session — B frames 1 (its own view only)
 PASS  B's list shows A's session row
 PASS  B's list shows A's session after the flush
 PASS  B still does not see A's session as running
@@ -63,8 +66,10 @@ PASS  settings.json is complete JSON after concurrent writes
 PASS  both servers read the same default back
 PASS  both concurrent models.json writes accepted
 PASS  models.json is complete after concurrent writes
-11/11 checks passed
+13/13 checks passed
 ```
+
+服务器形状（第二轮修正）：两个 `next dev`（A 原树，B 树副本——Turbopack 拒绝跨项目根/跨盘的 node_modules 符号链接，副本内是真复制 838M + 仅补 `src-tauri/pi-agent-desktop-package.json`——13G 的 Tauri 产物目录只需这一个被 `lib/branding.ts` 导入的文件）。**环境发现**：本环境下 `next build` 的配置加载器坏了——`next.config.ts` 与 `.js` 均不加载（探针验证：配置文件里的日志从未打印），`config.generateBuildId` 为 undefined，构建死在 webpack 之前（`generate is not a function`）。`next dev` 不受影响。**这值得单独排查：桌面 release 构建（`npm run build`）在此环境不可用。**
 
 **实测行为发现**（比声称更强/更具体的证据）：
 
@@ -78,10 +83,15 @@ PASS  models.json is complete after concurrent writes
 4. **atomic 类并发写**（models.json，LWW）：两服务器同时写不同 provider →
    文件完整、恰好一个 provider 存活（后写者赢）——永不为半写状态成立。
 
-**仍需人工的剩余步骤**（需要浏览器 GUI + web-push 订阅）：侧栏对上述响应的
-渲染、浏览器收到的 SSE 帧（`session_info_changed`/`sessionListVersion` bump
-不跨进程）、web-push 通知只达连接本服务器的窗口。协议与本次执行记录见
-`dual-server-protocol.mjs` 头部说明与上表。
+**仍需人工的剩余步骤**（需要浏览器 + web-push 订阅）：
+
+1. **侧栏渲染**：对上述响应的 UI 呈现——响应本身已验证（上面的检查），渲染是
+   React 组件行为，已有组件测试覆盖（`hooks/useAgentSession.test.mjs` 等）；
+   人工步骤是视觉确认。
+2. **web-push 实际投递**：机制半已验证——订阅存共享 `web-push.json`（class 2
+   原子写，清单强制），通知器是本进程 globalThis 状态（`dual-process.test.mjs`），
+   触发是本进程 running 集合（SSE 检查：B 永不收到 A 的会话帧）。剩余：真实浏览器
+   订阅 + 实际收到推送（需 VAPID + service worker + 浏览器）。
 
 **已静态核实的相关面**：settings/auth/mcp 走 proper-lockfile（class 1）；
 models/agents/desktop/scheduled/migrations 走 writePrivateFileAtomicSync
