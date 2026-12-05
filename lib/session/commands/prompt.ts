@@ -61,7 +61,11 @@ export async function handlePromptCommand(host: CommandHost, command: CommandOf<
           };
 
           host.pendingPromptCount += 1;
-          host.advancePhase({ type: "prompt-admitted" });
+          // Admission onto an idle session names the admitted phase; onto a
+          // running one the prompt queues behind the turn (the concurrency
+          // dimension, REQ-07). A racing agent_start that has not flipped the
+          // flags yet still lands on prompting via the agent-start signal.
+          host.advancePhase(host.isRunning() ? { type: "prompt-queued" } : { type: "prompt-admitted" });
           // A submitted prompt belongs in the list before MCP/preflight or the
           // SDK's first message. Composer warm-up never enters this path.
           host.pendingPromptPreview ??= {

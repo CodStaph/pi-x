@@ -49,10 +49,10 @@ export type SessionPhase =
   | { kind: "idle" }
   /** A prompt was accepted but the SDK has not started a run yet. */
   | { kind: "admitted" }
-  | { kind: "prompting"; retry?: RetryState }
-  | { kind: "compacting"; reason?: string; retry?: RetryState }
+  | { kind: "prompting"; retry?: RetryState; /** Prompts queued behind the running one (REQ-07 concurrency dimension). */ queued?: number }
+  | { kind: "compacting"; reason?: string; retry?: RetryState; queued?: number }
   /** A summarizing branch switch is in flight (pi's "Summarize branch?"). */
-  | { kind: "branch-summary"; retry?: RetryState }
+  | { kind: "branch-summary"; retry?: RetryState; queued?: number }
   | { kind: "bash" }
   /** `fork` / `clone` is copying the session. */
   | { kind: "replacing"; replacement: "fork" | "clone" };
@@ -61,6 +61,9 @@ export type SessionPhase =
 export type SessionSignal =
   // wrapper
   | { type: "prompt-admitted" }
+  /** Admission that landed on an already-running turn (REQ-07: the concurrency
+   * dimension — the prompt queues behind the running one). */
+  | { type: "prompt-queued" }
   | { type: "prompt-settled" }
   | { type: "bash-started" }
   | { type: "bash-finished" }
@@ -108,16 +111,25 @@ function withRetry(phase: SessionPhase, retry: RetryState): SessionPhase {
 function withoutRetry(phase: SessionPhase): SessionPhase {
   switch (phase.kind) {
     case "prompting":
-      return phase.retry === undefined ? phase : { kind: "prompting" };
+      return phase.retry === undefined ? phase : { kind: "prompting", queued: phase.queued };
     case "compacting":
       return phase.retry === undefined
         ? phase
-        : { kind: "compacting", ...(phase.reason ? { reason: phase.reason } : {}) };
+        : {
+            kind: "compacting",
+            ...(phase.reason ? { reason: phase.reason } : {}),
+            ...(phase.queued ? { queued: phase.queued } : {}),
+          };
     case "branch-summary":
-      return phase.retry === undefined ? phase : { kind: "branch-summary" };
+      return phase.retry === undefined ? phase : { kind: "branch-summary", queued: phase.queued };
     default:
       return phase;
   }
+}
+
+/** The queued-prompt count carried through a transition that keeps the run. */
+function withQueued(phase: SessionPhase, queued: number): SessionPhase {
+  return { ...phase, kind: "prompting", ...(queued > 0 ? { queued } : {}) };
 }
 
 function optionalNumber(value: unknown): number | undefined {
@@ -138,33 +150,69 @@ function retryFrom(attempt: unknown, max: unknown): RetryState {
 export function reducePhase(phase: SessionPhase, signal: SessionSignal): SessionPhase {
   switch (signal.type) {
     case "prompt-admitted":
-      // A second prompt queued onto a running turn leaves the phase running.
+      // A second prompt queued onto a running turn leaves the phase running
+      // (the handler emits prompt-queued instead — this signal is idle-only).
       return phase.kind === "idle" ? { kind: "admitted" } : phase;
+
+    case "prompt-queued":
+      // The concurrency dimension (REQ-07): the prompt queues behind the
+      // running one. From idle this cannot happen (admission uses
+      // prompt-admitted); treat it defensively as an admission.
+      if (phase.kind === "idle") return { kind: "admitted" };
+      if (phase.kind === "prompting") {
+        return { ...phase, queued: (phase.queued ?? 0) + 1 };
+      }
+      return { kind: "prompting", queued: 1 };
 
     case "prompt-settled":
       // The SDK resolves a prompt promise only once the run is fully idle.
       return phase.kind === "admitted" || phase.kind === "prompting" ? { kind: "idle" } : phase;
 
     case "agent-start":
-      return { kind: "prompting" };
+      // The queued prompt that starts running consumes one slot. From a
+      // non-prompting phase the queue is empty by construction (queued prompts
+      // only exist on prompting).
+      if (phase.kind !== "prompting") return { kind: "prompting" };
+      return withQueued(phase, Math.max(0, (phase.queued ?? 0) - 1));
 
     case "agent-end": {
       if (signal.willRetry) {
-        return { kind: "prompting", retry: retryOf(phase) ?? { attempt: null, max: null } };
+        return {
+          kind: "prompting",
+          retry: retryOf(phase) ?? { attempt: null, max: null },
+          ...(phase.kind === "prompting" && phase.queued ? { queued: phase.queued } : {}),
+        };
       }
       // Stay busy through the post-run pipeline; `agent_settled` ends the turn.
-      return phase.kind === "compacting" ? phase : { kind: "prompting" };
+      // Queued prompts survive the turn — they run after it. From a phase that
+      // carries its own fields (compacting's reason, replacing's replacement)
+      // the transition builds a clean prompting phase.
+      if (phase.kind === "compacting") return phase;
+      return {
+        kind: "prompting",
+        ...(phase.kind === "prompting" && phase.queued ? { queued: phase.queued } : {}),
+      };
     }
 
     case "agent-settled":
       return { kind: "idle" };
 
     case "compaction-start":
-      return { kind: "compacting", ...(signal.reason ? { reason: signal.reason } : {}) };
+      return {
+        kind: "compacting",
+        ...(signal.reason ? { reason: signal.reason } : {}),
+        ...(phase.kind === "prompting" && phase.queued ? { queued: phase.queued } : {}),
+      };
 
     case "compaction-end":
       if (signal.willRetry) return { kind: "prompting" };
-      return phase.kind === "compacting" ? { kind: "idle" } : phase;
+      // Queued prompts keep the session busy through compaction: settling to
+      // idle here would report an idle that the flags contradict (pending
+      // prompts still queued) — the wrongful-idle direction.
+      if (phase.kind === "compacting") {
+        return phase.queued ? { kind: "prompting", queued: phase.queued } : { kind: "idle" };
+      }
+      return phase;
 
     case "auto-retry-start":
       return {
@@ -189,10 +237,16 @@ export function reducePhase(phase: SessionPhase, signal: SessionSignal): Session
       return phase.kind === "bash" ? { kind: "idle" } : phase;
 
     case "branch-summary-started":
-      return { kind: "branch-summary" };
+      return {
+        kind: "branch-summary",
+        ...(phase.kind === "prompting" && phase.queued ? { queued: phase.queued } : {}),
+      };
 
     case "branch-summary-finished":
-      return phase.kind === "branch-summary" ? { kind: "idle" } : phase;
+      if (phase.kind !== "branch-summary") return phase;
+      // Queued prompts survive the summary: it belongs to the turn that
+      // queued them; settling idle here would contradict the flags.
+      return phase.queued ? { kind: "prompting", queued: phase.queued } : { kind: "idle" };
 
     case "replacement-started":
       return { kind: "replacing", replacement: signal.replacement };

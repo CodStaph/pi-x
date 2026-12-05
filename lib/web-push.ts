@@ -28,6 +28,14 @@ interface WebPushEnvironment {
   saveState: (state: PushStateFile) => void;
   generateVapidKeys: () => PushStateFile["vapidKeys"];
   listSessionNames: () => Promise<Map<string, string>>;
+  /**
+   * One completion notification per session within this window (REQ-07 dedup
+   * semantics): a duplicate signal for the same completion — a double callback,
+   * a reconnect re-fire — lands together, while a genuine second completion is
+   * a new turn, minutes later. Defaults to `PI_WEB_PUSH_DEDUP_MS` (30 s); 0
+   * disables the dedup.
+   */
+  dedupWindowMs?: number;
 }
 
 export interface WebPushNotifier {
@@ -122,6 +130,21 @@ export function localeText(locale: string, key: "sessionComplete" | "taskFinishe
   return message ?? (key === "sessionComplete" ? "Session complete" : "Task finished.");
 }
 
+/**
+ * The default dedup window: one completion notification per session within it.
+ * `PI_WEB_PUSH_DEDUP_MS=0` disables the dedup.
+ */
+const DEFAULT_DEDUP_WINDOW_MS = (() => {
+  const raw = process.env.PI_WEB_PUSH_DEDUP_MS;
+  if (raw === undefined) return 30_000;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    console.warn(`[pi-web] invalid PI_WEB_PUSH_DEDUP_MS "${raw}", falling back to 30 seconds`);
+    return 30_000;
+  }
+  return parsed;
+})();
+
 export function createWebPushNotifier(environment: WebPushEnvironment): WebPushNotifier {
   const state: PushStateFile = (() => {
     const loaded = environment.loadState();
@@ -131,6 +154,10 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
   const saveState = () => {
     environment.saveState(state);
   };
+  // In-memory dedup (REQ-07): keyed by session id, one notification per window.
+  // Not persisted — the duplicate-signal risk is within this process.
+  const dedupWindowMs = environment.dedupWindowMs ?? DEFAULT_DEDUP_WINDOW_MS;
+  const notifiedAt = new Map<string, number>();
 
   return {
     getVapidPublicKey() {
@@ -146,6 +173,11 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
     },
     async notifySessionComplete(sessionId) {
       if (state.subscriptions.length === 0) return;
+      // Dedup (REQ-07): a duplicate completion signal for the same completion
+      // is suppressed within the window; a new turn's completion is past it.
+      const lastNotified = notifiedAt.get(sessionId);
+      if (lastNotified !== undefined && Date.now() - lastNotified < dedupWindowMs) return;
+      notifiedAt.set(sessionId, Date.now());
       const sessionName = (await environment.listSessionNames()).get(sessionId);
       const payloadFor = (locale: string) => ({
         title: sessionName ?? localeText(locale, "sessionComplete"),

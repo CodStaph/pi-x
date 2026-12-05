@@ -27,6 +27,7 @@ the one in this table wins and the other is a bug.
 |---|---|---|---|
 | SDK run | SDK (`isStreaming`, `agent_start` / `agent_end` / `agent_settled`) | SDK events | `agent_start` / `agent_end` / `agent_settled`; sidebar running set |
 | Admitted prompt | wrapper (`pendingPromptCount`) | `prompt` admission, `finishPrompt()` | `get_state.isPromptRunning`; sidebar running set via `notifyRunningChange()` |
+| Concurrency (queued prompts) | wrapper (`pendingPromptCount` beyond the running one) | prompt admission onto a running turn — `prompt-queued` | queued count in the phase machine (`prompting.queued`); sidebar running set |
 | Compaction | SDK (`isCompacting`, `compaction_start` / `compaction_end`) | SDK events | `isStreaming`-like updates; sidebar running set |
 | Shell command | SDK (`isBashRunning`) | `executeBash()` boundaries — it emits no start/end event | `bash_execution_update` deltas; sidebar running set |
 | Auto-retry backoff | SDK (`isIdle === false`; `auto_retry_start` / `auto_retry_end`) | SDK events | retry banner; sidebar running set |
@@ -99,6 +100,55 @@ to pin behaviour under those very stubs).
 
 **Do not** add a transition by editing `isRunning()`: the machine is the place
 for that, and `lib/session/state.test.mjs` pins the rules.
+
+## Busy limits and reclamation under parallel sessions
+
+Each wrapper owns its own phase machine and its own idle timer; parallel
+sessions are independent by construction (the reducer is pure and per-session,
+and the mismatch diagnostics are keyed by session id — `lib/session/state.test.mjs`
+pins a three-session table proving no cross-talk).
+
+**Idle reclamation is per-session and only ever reclaims a session that is not
+busy.** `SESSION_IDLE_TIMEOUT_MS` defaults to 10 minutes
+(`PI_WEB_IDLE_TIMEOUT_MS`; `0` disables). The timer fires only while
+`isRunning()` is false, so a session is never reclaimed while it runs —
+including while prompts are queued behind the running one
+(`pendingPromptCount > 0` keeps the flags busy, and the machine's `queued`
+count carries the same dimension), through retry backoff, mid-run compaction or
+a branch summary. Reclaiming a busy wrapper is the failure this document
+exists to prevent: it evicts or shuts the session mid-run.
+
+**The reclamation ladder, in order:**
+
+1. **Idle timeout** — a wrapper idle for the whole window shuts down and its
+   entry leaves `globalThis.__piSessions` (subject to the disposal rules below).
+2. **Stop** (`abort` / `abort_bash`) — cannot cancel a run awaiting a promise
+   that ignores the abort signal, so it sets `forceShutdownOnIdle` and arms the
+   idle timer: the wrapper shuts down one idle timeout after the first Stop
+   even while it runs. Later commands must not push that deadline back; with
+   `PI_WEB_IDLE_TIMEOUT_MS=0` it still arms, at 10 minutes.
+3. **Disk pressure** (`evictIfDiskAhead`) — eviction also only considers
+   sessions that are not running.
+4. **Disposal** — a closing wrapper stays in `__piSessions` until disposed or
+   replaced; `isAlive()` turns false at once so routes stop sending it commands,
+   but `startRpcSession()` builds the replacement only once disposal finished
+   (`closingRpcSessionWait()`, at most the shutdown deadline plus 1 s).
+   Extensions get `PI_WEB_SHUTDOWN_DEADLINE_MS` (5 s) for `session_shutdown`,
+   then the wrapper logs once and disposes anyway.
+
+**Notification dedup under parallel sessions** is two-layered:
+
+- **Server side** (`lib/web-push.ts`): one completion notification per session
+  within a window (`PI_WEB_PUSH_DEDUP_MS`, default 30 s; `0` disables). A
+  duplicate signal for the same completion — a double callback, a reconnect
+  re-fire — lands together and is suppressed; a genuine second completion is a
+  new turn, minutes later, past the window. In-memory, per process: the
+  duplicate-signal risk is within the process that fired the completion.
+- **Browser side**: the payload's tag `pi-session-complete:<sessionId>` lets
+  the platform coalesce notifications for one session on the device.
+
+Three sessions completing in parallel produce exactly three pushes — one per
+session, none suppressed by another's completion (`test/state-guards/web-push-dedup.test.mjs`).
 
 ## Known asymmetries
 
