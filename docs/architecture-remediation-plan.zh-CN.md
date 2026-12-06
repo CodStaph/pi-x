@@ -26,7 +26,7 @@
 
 | REQ | 来源 | 类型 | AC（oracle） | 正例 | 负例 | 承接任务 | 状态 |
 |---|---|---|---|---|---|---|---|
-| REQ-01 | 本文档 §3.1 | 重构 | AC-01a/b/c（见 §3.1） | tsc 通过 + npm test 0 失败 | 拆分后行为变更（既有测试失败） | R2.1 | 未开始 |
+| REQ-01 | 本文档 §3.1 | 重构 | AC-01a/b/c/d（见 §3.1） | tsc 通过 + npm test 0 失败 | 拆分后行为变更（既有测试失败） | R2.1 | **已完成**（四步提交 `7b6e8afe`/`2ec45e46`/`02034735` + 合入 `0ac7297c`；rpc-manager.ts 收敛为 210 行 re-export 兼容层，31 命令 dispatch 单点委托 commands/*.ts；证据 `results/R2.1/evidence.md`） |
 | REQ-02 | 本文档 §3.2 | 重构 | AC-02a/b/c | reducer 表驱动测试全绿 | 传输层持有业务 state | R2.2 | **已完成**（e8a9b003 + 3b9df86e，client-state.ts 纯函数 reducer + transport.ts 传输层外移） |
 | REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 🔄 **进行中**（持续；2026-12-04 本轮 77/96/25 → 59/70/10，断言达 ≤10 目标） |
 | REQ-04 | 本文档 §3.4 | 重构 | AC-04a/b | `grep 'from "@/hooks' lib` 为空 | 类型仍从 hook 导入 | R2.4 | **已完成**（AgentPhase 下沉 `lib/session/state.ts`，hook re-export；ESLint `lib/**` 禁 `@/hooks/*` 规则挂载，证据 `results/R2.4/evidence.md`） |
@@ -45,7 +45,7 @@
 
 | 优先级 | REQ | 工期 | 风险窗口 |
 |---|---|---|---|
-| P0 | REQ-01（wrapper 拆分）、REQ-02（reducer 拆分） | 2–3 周 / 1.5–2 周 | REQ-01 必须独立窗口，错开上游合并 |
+| P0 | REQ-01（wrapper 拆分）、REQ-02（reducer 拆分） | 2–3 周 / 1.5–2 周 | REQ-01 必须独立窗口，错开上游合并（✅ 两项均完成，2026-12-06） |
 | P1 | REQ-03（facade 补全）、REQ-04（分层倒挂） | 持续 / 0.5 天 | 无 |
 | P2 | REQ-05（globalThis 清单）、REQ-06（读取层收敛）、REQ-07（并发语义） | 1 周 / 3 天 / 1 周 | ✅ 三项均完成（2026-12-06） |
 | P3 | REQ-08（测试密度）、REQ-09（仓库卫生） | 持续 / 0.5 天 | 无 |
@@ -71,6 +71,8 @@
 | AC-01d 31 个命令 case 全部迁至 `lib/session/commands/*.ts`，`send()` 为 lookup | `grep -c "case " lib/session/commands/*.ts` 合计 = 31 | 残留 case 在 rpc-manager |
 
 **出口判据**：四个子步骤（注入→wrapper→start→commands）各自独立提交、各自全绿；拆分窗口内零上游合并。
+
+**2026-12-06 归档（R2.1）**：按上表四步执行完毕——`7b6e8afe`（wrapper 迁出，rpc-manager 2807→~590）、`2ec45e46`（startRpcSession + subagent controller → `lib/session/start.ts`）、`02034735`（命令 switch → `lib/session/commands/*.ts`），经 `0ac7297c` 合入 main，窗口内零上游合并。AC-01a：`wc -l lib/rpc-manager.ts` = 210（≤400）；AC-01b：tsc exit 0 + 全量套件 3345 pass/0 fail（归档当天首跑见 1 例 retrieve 同族负载 flake，隔离单跑 24/0、复跑全绿，与拆分无因果）；AC-01c：拆分当时 fork-ownership.json 已重算（rpc-manager drift 652→1909，reason 记录于提交 diff）；AC-01d：commands/*.ts 零残留 case，send() 单点 switch 委托 32 个 handler。证据：`results/R2.1/evidence.md`。
 
 **证据**：每步 `results/R2.1-stepN/`（命令 + 输出 + 提交号）。
 
