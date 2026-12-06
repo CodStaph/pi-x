@@ -21,7 +21,10 @@ for (const hook of ["commit-msg", "pre-push"]) {
     continue;
   }
   // The exec bit is what makes git run the hook; a checkout without it
-  // silently loses the gate.
+  // silently loses the gate. Windows filesystems do not store it (git for
+  // Windows runs the hook via its shebang regardless), so the check is
+  // POSIX-only — CI runs on ubuntu.
+  if (process.platform === "win32") continue;
   if (!(statSync(hookPath).mode & 0o111)) {
     problems.push(`${hookPath} is not executable in this checkout`);
   }

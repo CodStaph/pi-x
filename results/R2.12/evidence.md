@@ -1,55 +1,74 @@
-# REQ-08 第二项证据（R2.10）：get_tools 哨兵 → 行为断言
+# REQ-10 证据（R2.12）：L2 本地门禁挂载
 
 **日期**：2026-12-06
-**Task-Id**：R2.10
-**Spec-Ref**：`docs/architecture-remediation-plan.zh-CN.md` §3.8（AC-08a：某模块哨兵可全部删除且行为断言全绿）
+**Task-Id**：R2.12
+**Spec-Ref**：`docs/architecture-remediation-plan.zh-CN.md` §3.10（AC-10a/b/c）
 
-## 转换前（哨兵）
+## 工件
 
-```js
-test("get_tools preserves the SDK tool definition fields", async () => {
-  const source = await readFile(new URL("./session/commands/tools.ts", import.meta.url), "utf8");
-  assert.match(source, /\.getAllTools\(\)/);
-  assert.match(source, /\.\.\.t,/);
-  assert.match(source, /active: active\.has\(t\.name\)/);
-});
+| 工件 | 位置 | 职责 |
+|---|---|---|
+| commit-msg hook | `scripts/hooks/commit-msg`（100755） | 三轨校验入口 |
+| 校验模块 | `scripts/hooks/commit-msg-validate.mjs` | 规则（可单测） |
+| 校验单测 | `scripts/hooks/commit-msg-validate.test.mjs` | 11 例 |
+| pre-push hook | `scripts/hooks/pre-push`（100755） | `npm test` 失败即拒 |
+| 一键挂载 | `scripts/install-git-hooks.mjs`（`npm run hooks:install`） | `core.hooksPath` 挂载 |
+| CI 挂载校验 | `scripts/check-hooks-mounted.mjs`（`npm run hooks:check`） | 已入 ci.yml |
+
+## AC-10a：违规提交被本地 hook 拦截（实证）
+
+```
+$ printf 'REQ-10 feat(scripts): mount local gates\n\nTask-Id: R2.12\nSpec-Ref: ... §3.10\n' > msg
+$ scripts/hooks/commit-msg msg
+[pi-web] commit rejected (code track):
+  - Task-Id "R2.12" does not match the first line's task token "REQ-10" (one commit, one task)
+bad-exit=1
 ```
 
-匹配源码接线：handler 调用 `.getAllTools()`、展开 `...t,`、计算 `active`。源码一旦以
-等价方式改写（如 `for` 循环替代 `.map`），哨兵无声失效——回归逃逸面。
+首行任务号与 Task-Id 不一致（单任务关联被破坏）被拦；修正为
+`R2.12 infra(gates): …` 后提交成功，且 hooks 以 100755 exec 位入库——
+挂载随克隆传播。11 例单测覆盖：三轨通过样例、系统提交放行、AC-10a
+（无 Task-Id 的代码提交）、任务号不一致、非 R-major.minor、文档轨带
+Task-Id（轨混用）、豁免轨缺声明、首行格式违规、中文声明。
 
-## 转换后（行为断言）
+## AC-10b：pre-push 失败即拒（实证）
 
-假 host（inner 回答三个 SDK 读取：getAllTools / getActiveToolNames /
-agent.state.tools）真调用 `handleGetToolsCommand`，断言返回形状：
+假 npm（exit 1）置于 PATH 最前：
 
-1. **SDK 字段透传**：name / exposure / parameters / sourceInfo 原样到达——
-   「保留 SDK 工具定义字段」的行为含义；
-2. **hidden 过滤**：exposure "hidden" 的工具被 withdraw（不在返回里）；
-3. **declared 描述胜**：agent.state.tools 里的声明描述覆盖工具自带描述
-   （prepareLoadload 重写的场景）；
-4. **active 计算**：activeToolNames 集合决定 active 标记；
-5. **declarationHidden**：`_hiddenDeclarations`（codemode "only" 模式）标记。
+```
+$ PATH="/tmp/fakebin:$PATH" sh scripts/hooks/pre-push
+[pi-web] pre-push: running npm test (AC-10b)...
+shim: npm test FAILED
+[pi-web] pre-push: npm test failed — push blocked (REQ-10 AC-10b)
+pre-push-fail-exit=1
+```
 
-三个场景（正常 / 无声明 / 声明隐藏）覆盖全部分支。
+`--no-verify` 保留为逃生口（git 惯例）；CI 门禁仍对该 ref 运行。
 
-## 结果
+## AC-10c：一键安装 + CI 校验
 
-- `lib/session/commands/tools.ts` 的哨兵自此**全部删除**，行为断言全绿——
-  AC-08a 在该模块达成；
-- rpc-manager.test.mjs：28 pass / 0 fail（哨兵与行为测试 1:1 替换，套件总量不变）；
-- 全量：3334 pass / 0 fail；tsc exit 0。
+- `npm run hooks:install`：`core.hooksPath` 指向 `scripts/hooks`
+  （幂等，重跑只再断言）；hooks 在仓库内，新克隆自带门禁——相比
+  `.git/hooks` 拷贝方案解决了「不随克隆传播」；
+- `npm run hooks:check` 入 `.github/workflows/ci.yml`（lint 之后）：
+  验证仓库级挂载（hooks 文件 + 安装器 + exec 位）。exec 位检查 POSIX
+  强制（CI 在 ubuntu）；Windows 文件系统不存 exec 位（git for Windows
+  经 shebang 运行 hook）故本地跳过——平台差异的显式说明。
 
-## 盘点：哨兵分布（本次增量后的剩余面）
+## 三轨规则（§5 的机器化）
 
-| 文件 | 哨兵数 | 可转性 |
-|---|---|---|
-| `lib/rpc-manager.test.mjs` | ~85（startup 编排顺序、wrapper 接线、registry 转出口） | startup 接线转换需假 SDK 工厂链（createAgentSessionServices…），wrapper 接线需真 AgentSession——留待后续增量 |
-| `lib/session/state.test.mjs` | 15（shadow-mode 接线） | 部分可转（命令处理器接线可用假 host 断言 advancePhase 收到的信号），wrapper 本体接线需真 SDK |
-| `lib/pi/session-commands.test.mjs` | 13（wrapper send 派发表、路由接线） | 派发表是架构元数据（REQ-04 模块边界），非行为 |
-| `lib/project-trust.test.mjs` | 31 | 多为「源码无某模式」的架构不变量 |
-| `lib/pi/entries.test.mjs` | 3 | 模块边界（facade 无 SDK 导入）——架构哨兵，非行为 |
-| `lib/mcp-config-values.test.mjs` | 1 | 「add 面板无副本」接线不变量 |
+| 轨 | 首行 | trailer | 校验 |
+|---|---|---|---|
+| 代码 | `<任务号> <type>(<scope>): <描述>` | `Task-Id: R\d+\.\d+` + `Spec-Ref: …` | Task-Id 与首行任务号一致；Spec-Ref 必须在 |
+| 文档 | 同上 | `Spec-Id: …`（禁 Task-Id） | 带 Task-Id 即拒（轨混用） |
+| 豁免 | 同上 | 无 | 必须有一行无行为变更声明（中/英） |
+| 系统 | Merge/Revert… | — | 放行（生成消息） |
 
-模式总结：**纯函数 handler（host.inner 为输入）可干净转换**（tools.ts 已示范）；
-**编排/接线哨兵**转换成本是假 SDK 链——按模块逐个推进，不批量。
+## 验证
+
+```
+npm test            → 3345 pass / 0 fail（+11 hook 校验单测）
+npx tsc --noEmit    → exit 0
+npm run check:docs  → 859 reference(s) resolve
+npm run hooks:check → mounted
+```

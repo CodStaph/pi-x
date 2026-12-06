@@ -17,7 +17,7 @@
 | §4.3 独立 `spec/` REQ 登记表 | **裁剪**：登记表内联于本文档第 1 节 | 单人项目，整改条目 ≤ 12，独立目录增加维护面；登记表仍满足「字段齐全、CI 可比对」要求 |
 | §4.5 冻结指纹门 | **部分裁剪**：仅冻结本文档（整改规格），不冻结旧计划与 ADR | 冻结范围显式声明；冻结后变更走 §9.1 流程 |
 | §3.3 AGENTS.md 五章结构 | **差异留痕**：不重构仓库 AGENTS.md | 仓库 AGENTS.md 会被 `next dev` 自动追加内容（见其文件头说明），重构会与自动改写冲突；SDD-Plus 的命令表/冲突优先级实质内容已存在（scripts 清单 + 「以仓库文档为准」约定） |
-| §7.2 Git hooks（L2） | **缺口，列入 R2.10** | 仓库当前无 commit-msg/pre-push hook，属规范强制条款，需新建（见第 6 节差距清单） |
+| §7.2 Git hooks（L2） | 缺口，列入 R2.12（2026-12-06 已补：commit-msg + pre-push + 一键挂载 + CI 校验） | 仓库当前无 commit-msg/pre-push hook，属规范强制条款，需新建（见第 6 节差距清单） |
 | §2.5 固定点验证 | 不适用 | 无代码生成/自举场景 |
 
 ---
@@ -35,7 +35,7 @@
 | REQ-07 | 本文档 §3.7 | 扩展 | AC-07a/b | 并发表驱动测试通过 | 重复通知/误驱逐可复现 | R2.7 | ✅ **完成**（并发维度进 reducer：prompting/compacting/branch-summary 携带 queued 计数、prompt-queued 信号、agent-start 消费、agent-end/compaction-end/branch-summary-finished 保留——途中修掉一个真 bug：compaction-end 忽略 queued 会 settle 成 idle 违反 flags；通知去重服务端窗口语义（PI_WEB_PUSH_DEDUP_MS 30s 可注入）+ 测试化；busy 上限与回收阶梯入 docs/agents/state-authority.md。AC-07a 并发表 3 会话无串扰 + 无误驱逐 + 去重 5 例全绿（3334 pass/0 fail）。证据 results/R2.7/evidence.md） |
 | REQ-08 | 本文档 §3.8 | 治理 | AC-08a | 哨兵可全删且行为断言全绿 | 哨兵删除后回归逃逸 | R2.8 | 🔄 **进行中**（首项：全量套件时序 flake 治理；第二项 R2.10：get_tools 哨兵 → 行为断言，tools.ts 哨兵全删；第三项 R2.11：完成通知抑制快照 + wrapper emit 隔离 → 行为断言（假 registry/假 wrapper）。证据 `results/R2.8/`、`results/R2.10/`、`results/R2.11/`） |
 | REQ-09 | 本文档 §3.9 | 卫生 | AC-09a/b | git status 无根目录垃圾 | 垃圾文件再次入库 | R2.9 | ✅ **完成**（根级垃圾文件 cb-sidebar.js/scan.tmp 实证被误提交进 ec26ca12——git ls-files 跟踪而 git status 干净，常规审查不可见；git rm 删除，根级清零，grep 零引用。AC-09a/b 均满足。证据 `results/R2.9/evidence.md`） |
-| REQ-10 | §7.2 规范强制 | 基建 | AC-10a/b/c | hook 拦截违规提交 | 违规提交成功入库 | R2.10 | 未开始 |
+| REQ-10 | §7.2 规范强制 | 基建 | AC-10a/b/c | hook 拦截违规提交 | 违规提交成功入库 | R2.12 | ✅ **完成**（commit-msg hook：三轨校验（代码轨 Task-Id+Spec-Ref 且与首行任务号一致、文档轨 Spec-Id、豁免轨声明）+ 11 例单测；pre-push：npm test 失败即拒（假 npm 实证 exit 1）；一键挂载 core.hooksPath（随克隆传播）；CI 挂载校验（hooks:check 入 ci.yml）。AC-10a/b/c 均满足。证据 `results/R2.12/evidence.md`） |
 
 **满射声明**：每条 AC 至少一个正例与一个负例；负例语料为既有测试/新增测试文件，诊断码口径以 `lib/agent-error-codes.ts` 既有词汇为准（本计划不新增诊断码）。
 
@@ -49,7 +49,7 @@
 | P1 | REQ-03（facade 补全）、REQ-04（分层倒挂） | 持续 / 0.5 天 | 无 |
 | P2 | REQ-05（globalThis 清单）、REQ-06（读取层收敛）、REQ-07（并发语义） | 1 周 / 3 天 / 1 周 | ✅ 三项均完成（2026-12-06） |
 | P3 | REQ-08（测试密度）、REQ-09（仓库卫生） | 持续 / 0.5 天 | 无 |
-| 基建 | REQ-10（L2 hooks） | 2 天 | 无（规范强制，建议随 REQ-09 一并落地） |
+| 基建 | REQ-10（L2 hooks） | 2 天 | ✅ 完成（2026-12-06，随 REQ-09 之后落地） |
 
 依赖 DAG：R2.7 → R2.2；R2.3 随各阶段滚动；其余无环（CI 校验 §G3-04）。
 
@@ -176,13 +176,15 @@
 | AC-10b pre-push 跑 `npm test` 失败即拒绝 push | push 被拒 | 失败仍 push |
 | AC-10c CI 校验挂载状态，脚本一键安装 | 安装脚本 + CI 步骤 | hooks 不随克隆传播且无检测 |
 
+**2026-12-06 完成（R2.12）**：四个工件。(1) commit-msg hook（`scripts/hooks/commit-msg` + 校验模块 `commit-msg-validate.mjs`，11 例单测）：三轨校验——代码轨（首行 `<任务号> <type>(<scope>): <描述>` + `Task-Id: R\d+\.\d+` + `Spec-Ref`，且 Task-Id 与首行任务号一致——单任务关联）、文档轨（`Spec-Id:` 且禁带 Task-Id）、豁免轨（无 trailer + 一行无行为变更声明，中英文均认）；系统提交（Merge/Revert）放行。(2) pre-push hook：`npm test` 失败即拒（AC-10b）。(3) 一键挂载 `npm run hooks:install`：`core.hooksPath` 指向 scripts/hooks——hooks 随仓库传播（相比 .git/hooks 拷贝方案，新克隆自带门禁），幂等。(4) CI 挂载校验 `npm run hooks:check` 入 ci.yml：验证仓库级挂载（hooks 文件 + 安装器 + exec 位，POSIX 强制——CI 在 ubuntu；Windows 文件系统不存 exec 位故本地跳过）。AC-10a 实证：违规提交（Task-Id 与首行不一致）被本地 hook 拦下 exit 1，修正后入库（100755 exec 位随提交传播）；AC-10b 实证：假 npm 失败 → pre-push exit 1；AC-10c：安装脚本 + CI 步骤齐。
+
 ---
 
 ## 4. 门禁挂载（现有 CI → Gate 映射）
 
 | Gate | 挂载 | 现状 |
 |---|---|---|
-| G4-01/03/04 提交分轨、trailer、单任务关联 | commit-msg hook | **缺口**（REQ-10） |
+| G4-01/03/04 提交分轨、trailer、单任务关联 | commit-msg hook（REQ-10 已挂载）+ CI `hooks:check` | 已具备 |
 | G4-04/05 单元测试全绿、静态检查零错 | `npm test` + `npm run lint`（CI 已有） | 已具备 |
 | G3-02/03/04 AC 关联、孤立 AC、依赖无环 | REQ 登记表（本文档 §1）+ 依赖 DAG | 本文档即工件 |
 | G5-01/02 满射维持、回归三轮全绿 | `npm test` 连续三轮全绿（口径：默认三轮，计划标定） | 命令已具备，轮次纪律新增 |
