@@ -59,6 +59,8 @@
     "check:branding": "node --test lib/branding.test.mjs",
     "check:ownership": "node scripts/check-ownership-sentinels.mjs",
     "check:docs": "node scripts/check-doc-links.mjs",
+    "hooks:install": "node scripts/install-git-hooks.mjs",
+    "hooks:check": "node scripts/check-hooks-mounted.mjs",
     "release": "npm version patch --no-git-tag-version && npm run build && npm publish --access public",
     "postinstall": "node bin/prepare-terminal.js",
     "test:terminal": "node e2e/terminal.mjs",

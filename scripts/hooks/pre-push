@@ -1,0 +1,17 @@
+#!/bin/sh
+# pre-push hook (REQ-10, AC-10b): the unit suite must be green before a push.
+# Runs the same command CI runs (`npm test`); a failure blocks the push.
+# Use --no-verify to bypass (e.g. pushing a WIP branch), same as git's own
+# escape hatch — the CI gate still runs on the ref it lands on.
+#
+# git passes the pushed refs on stdin; nothing here needs them, but reading
+# stdin keeps git from complaining about a broken pipe in some versions.
+while read -r _local_ref _local_sha _remote_ref _remote_sha; do :; done
+
+echo "[pi-web] pre-push: running npm test (AC-10b)..."
+if ! npm test; then
+  echo "[pi-web] pre-push: npm test failed — push blocked (REQ-10 AC-10b)" >&2
+  exit 1
+fi
+echo "[pi-web] pre-push: npm test green — push allowed."
+exit 0

@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+/**
+ * commit-msg hook (REQ-10): validates the track format and trailers of
+ * docs/architecture-remediation-plan.zh-CN.md §5 — code track (Task-Id +
+ * Spec-Ref, one commit one task), docs track (Spec-Id only), exempt track
+ * (no trailer + a no-behavior-change declaration). System commits pass.
+ * Exits non-zero to block the commit; prints each problem on its own line.
+ */
+import { readFileSync } from "node:fs";
+import { validateCommitMessage } from "./commit-msg-validate.mjs";
+
+const message = readFileSync(process.argv[2] ?? "/dev/stdin", "utf8");
+const { track, problems } = validateCommitMessage(message);
+
+if (problems.length > 0) {
+  console.error(`[pi-web] commit rejected (${track} track):`);
+  for (const problem of problems) console.error(`  - ${problem}`);
+  console.error("  see docs/architecture-remediation-plan.zh-CN.md §5 (track formats)");
+  process.exit(1);
+}
+process.exit(0);

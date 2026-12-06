@@ -24,6 +24,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      # REQ-10 AC-10c: the repository ships the git hooks and the installer;
+      # a checkout without them fails here.
+      - run: npm run hooks:check
       - run: npx tsc --noEmit
       - name: Test
         run: |
