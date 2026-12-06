@@ -924,7 +924,6 @@ export class AgentSessionWrapper {
     case "extension_ui_response": result = await handleExtensionUiResponseCommand(this, command as CommandOf<"extension_ui_response">); break;
     case "extension_ui_input": result = await handleExtensionUiInputCommand(this, command as CommandOf<"extension_ui_input">); break;
     case "bash": result = await handleBashCommand(this, command as CommandOf<"bash">); break;
-    case "abort_bash": result = await handleAbortBashCommand(this, command as CommandOf<"abort_bash">); break;
       }
       return result;
     } finally {

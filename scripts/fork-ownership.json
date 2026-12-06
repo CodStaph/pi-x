@@ -418,6 +418,13 @@
       "disposition": "accepted",
       "reason": "Routes homedir() through userHome() so Next's file tracer stops folding it into a build-time glob of the whole user profile \u2014 the walk that made every Windows build fail. One import plus call swaps; conflicts here would be textual."
     },
+    "lib/web-push.ts": {
+      "risk": "medium",
+      "drift": 31,
+      "structuralDrift": 31,
+      "disposition": "accepted",
+      "reason": "Upstream shipped a web-push notifier; the fork's REQ-07 work adds the in-memory per-session dedup window (PI_WEB_PUSH_DEDUP_MS, default 30 s, 0 disables) so a duplicate completion signal — a double callback or a reconnect re-fire — cannot double-notify while a genuine second completion (a new turn, minutes later) still gets through. An upstream edit to this file merges cleanly and silently drops the dedup, so it stays a review point."
+    },
     "app/api/cwd/validate/route.ts": {
       "risk": "low",
       "drift": 28,

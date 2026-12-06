@@ -72,7 +72,7 @@
 
 **出口判据**：四个子步骤（注入→wrapper→start→commands）各自独立提交、各自全绿；拆分窗口内零上游合并。
 
-**2026-12-06 归档（R2.1）**：按上表四步执行完毕——`7b6e8afe`（wrapper 迁出，rpc-manager 2807→~590）、`2ec45e46`（startRpcSession + subagent controller → `lib/session/start.ts`）、`02034735`（命令 switch → `lib/session/commands/*.ts`），经 `0ac7297c` 合入 main，窗口内零上游合并。AC-01a：`wc -l lib/rpc-manager.ts` = 210（≤400）；AC-01b：tsc exit 0 + 全量套件 3345 pass/0 fail（归档当天首跑见 1 例 retrieve 同族负载 flake，隔离单跑 24/0、复跑全绿，与拆分无因果）；AC-01c：拆分当时 fork-ownership.json 已重算（rpc-manager drift 652→1909，reason 记录于提交 diff）；AC-01d：commands/*.ts 零残留 case，send() 单点 switch 委托 32 个 handler。证据：`results/R2.1/evidence.md`。
+**2026-12-06 归档（R2.1）**：按上表四步执行完毕——`7b6e8afe`（wrapper 迁出，rpc-manager 2807→~590）、`2ec45e46`（startRpcSession + subagent controller → `lib/session/start.ts`）、`02034735`（命令 switch → `lib/session/commands/*.ts`），经 `0ac7297c` 合入 main，窗口内零上游合并。AC-01a：`wc -l lib/rpc-manager.ts` = 210（≤400）；AC-01b：tsc exit 0 + 全量套件 3345 pass/0 fail（归档当天首跑见 1 例 retrieve 同族负载 flake，隔离单跑 24/0、复跑全绿，与拆分无因果）；AC-01c：拆分当时 fork-ownership.json 已重算（rpc-manager drift 652→1909，reason 记录于提交 diff）；AC-01d：commands/*.ts 零残留 case，send() 单点 switch 委托 32 个 handler。证据：`results/R2.1/evidence.md`。（后续：`lib/web-push.ts` 的 drift manifest 缺口已补录——该文件为 upstream 基线已有文件、fork 侧 REQ-07 加了去重窗口，medium/31 structural，reason 记录于 `scripts/fork-ownership.json`。）
 
 **证据**：每步 `results/R2.1-stepN/`（命令 + 输出 + 提交号）。
 
@@ -156,6 +156,8 @@
 **2026-12-06 第二项（R2.10）**：`lib/rpc-manager.test.mjs` 的 get_tools 哨兵（匹配 tools.ts 源码的三处接线）改写为行为断言——用假 host（inner 回答 getAllTools/getActiveToolNames/agent.state）真调用 `handleGetToolsCommand`，断言返回形状：SDK 字段透传（name/exposure/parameters/sourceInfo）、hidden 过滤、declared 描述胜、active 计算、declarationHidden 标记。**`lib/session/commands/tools.ts` 的哨兵自此全部删除且行为断言全绿——REQ-08 信号在该模块达成**。其余 rpc-manager.test.mjs 哨兵（startup 编排顺序、wrapper 接线）转换需假 SDK 链，留待后续增量。
 
 **2026-12-06 第三项（R2.11）**：同文件两处再转换——(1) 完成通知抑制快照：`getCompletionNotificationSuppressedRpcSessionIds` 是 registry 上的纯迭代函数（读 globalThis.__piSessions）——种入假 session（running×suppressed 组合）行为断言：仅 running 且 suppressed 的 id 入选、外键注册的 session 以自身 id 报告、Set 去重；路由字段暴露保留为接线检查。(2) wrapper 的 emit 隔离：`new AgentSessionWrapper({})` + onEvent 三监听（其一抛错）——emit 不抛、抛错监听被跳过、其余照收。**wrapper 的 start() 空闲维护哨兵（IDLE_RESET_EVENT_TYPES 门控）保留——其观察面是计时器，行为化需时序断言（正是首项 flake 治理要避免的）。**
+
+**2026-12-06 补充（R2.13）**：归档 REQ-01 后复跑全量套件，`retrieve.test.mjs` 的 guide-symbol 用例在并行负载下再次 flake（deadline 4 s 不够，隔离单跑全绿）——同族时序问题再降一档：deadlineMs 4 s → 8 s（测试侧鲁棒性，产品零改动）。同批清理：`lib/session/wrapper.ts` send() 里重复的 `abort_bash` case label 删除（委托同一 handler，行为等价）；`lib/web-push.ts` 补录 manifest。
 
 ### 3.9 REQ-09：仓库卫生（P3，0.5 天）
 
