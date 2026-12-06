@@ -1,5 +1,5 @@
 import { existsSync } from "fs";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager, type SessionInfo } from "@earendil-works/pi-coding-agent";
 import { getRpcSession } from "./rpc-manager";
 
 /**
@@ -19,4 +19,21 @@ export function openSessionManagerForRead(
   const live = getRpcSession(sessionId);
   if (!live?.isAlive()) return null;
   return live.inner.sessionManager;
+}
+
+/**
+ * Open a session file for a write (tool-selection entries, forks): unlike
+ * openSessionManagerForRead this must never fall back to a live runtime's
+ * manager — writing through it would corrupt the running session.
+ */
+export function openSessionManager(filePath: string): SessionManager {
+  return SessionManager.open(filePath, undefined);
+}
+
+/**
+ * Every session on disk, best-effort: callers that only need names (the
+ * push notifier's title fallback) tolerate a failure and degrade.
+ */
+export async function listAllSessionInfos(): Promise<SessionInfo[]> {
+  return SessionManager.listAll();
 }

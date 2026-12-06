@@ -1,4 +1,3 @@
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { PRESET_FULL } from "./tool-presets";
 import type { SessionEntry } from "./types";
 
@@ -50,6 +49,15 @@ export function readSessionToolSelection(entries: readonly SessionEntry[]): stri
   return undefined;
 }
 
+/**
+ * The SessionManager surface tool-selection writes through: only
+ * `appendCustomEntry` is used, so callers never import the SDK for the type
+ * (REQ-03). The real manager satisfies it structurally.
+ */
+export interface SessionManagerLike {
+  appendCustomEntry(customType: string, data?: unknown): string;
+}
+
 export function validateSessionToolSelection(tools: unknown): string[] {
   const parsed = parseToolSelectionData({ version: 1, tools });
   if (parsed === undefined || parsed === CLEARED) {
@@ -59,7 +67,7 @@ export function validateSessionToolSelection(tools: unknown): string[] {
 }
 
 export function appendSessionToolSelection(
-  sessionManager: SessionManager,
+  sessionManager: SessionManagerLike,
   tools: readonly string[],
 ): void {
   sessionManager.appendCustomEntry(TOOL_SELECTION_TYPE, {
@@ -69,7 +77,7 @@ export function appendSessionToolSelection(
 }
 
 /** Retract any earlier pin so the session follows settings.json defaultTools again. */
-export function appendClearedSessionToolSelection(sessionManager: SessionManager): void {
+export function appendClearedSessionToolSelection(sessionManager: SessionManagerLike): void {
   sessionManager.appendCustomEntry(TOOL_SELECTION_TYPE, {
     version: 1,
     cleared: true,

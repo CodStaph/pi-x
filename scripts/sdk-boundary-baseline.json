@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-03",
+  "updatedAt": "2026-12-06",
   "note": "Ratchet for the SDK boundary; see scripts/measure-sdk-boundary.mjs and docs/architecture-improvement-plan.zh-CN.md (stage A5). Metrics may only go down.",
   "reason": "Raised for stage C2-4 step 4: the command switch split into lib/session/commands/{prompt,session,tools,ui,bash}.ts. session.ts and tools.ts import the SDK (SessionManager for fork/clone, SlashCommandInfo/ToolInfo types) because the handlers construct sessions and read SDK types — the same imports the switch used to make in rpc-manager.ts, now in fork-owned modules. No new coupling; the relocation follows the code. Earlier raises still stand: the wrapper and start modules, lazy imports and root-level server files, and lib/migrations/index.ts.",
   "metrics": {
-    "sdkImportFiles": 59,
-    "sdkImportStatements": 72,
-    "unsafeAssertions": 10
+    "sdkImportFiles": 49,
+    "sdkImportStatements": 62,
+    "unsafeAssertions": 8
   }
 }

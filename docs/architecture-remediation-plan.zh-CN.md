@@ -28,7 +28,7 @@
 |---|---|---|---|---|---|---|---|
 | REQ-01 | 本文档 §3.1 | 重构 | AC-01a/b/c/d（见 §3.1） | tsc 通过 + npm test 0 失败 | 拆分后行为变更（既有测试失败） | R2.1 | **已完成**（四步提交 `7b6e8afe`/`2ec45e46`/`02034735` + 合入 `0ac7297c`；rpc-manager.ts 收敛为 210 行 re-export 兼容层，31 命令 dispatch 单点委托 commands/*.ts；证据 `results/R2.1/evidence.md`） |
 | REQ-02 | 本文档 §3.2 | 重构 | AC-02a/b/c | reducer 表驱动测试全绿 | 传输层持有业务 state | R2.2 | **已完成**（e8a9b003 + 3b9df86e，client-state.ts 纯函数 reducer + transport.ts 传输层外移） |
-| REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 🔄 **进行中**（持续；2026-12-04 本轮 77/96/25 → 59/70/10，断言达 ≤10 目标） |
+| REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 🔄 **进行中**（持续；R2.14 本轮 59/72/10 → **49/62/8**，基线已同步；断言 8 处均为正当逃逸口） |
 | REQ-04 | 本文档 §3.4 | 重构 | AC-04a/b | `grep 'from "@/hooks' lib` 为空 | 类型仍从 hook 导入 | R2.4 | **已完成**（AgentPhase 下沉 `lib/session/state.ts`，hook re-export；ESLint `lib/**` 禁 `@/hooks/*` 规则挂载，证据 `results/R2.4/evidence.md`） |
 | REQ-05 | 本文档 §3.5 | 约束 | AC-05a/b | 写入点清单测试通过 | 未登记的新写入点 | R2.5 | ✅ **完成**（AC-05a 守卫 + AC-05b 全层已执行：`test/state-guards/` 三守卫；`dual-server-protocol.mjs` 双服务器 13/13（HTTP+SSE）；`browser-protocol.mjs` 真 Chromium 9/9（侧栏渲染 A/B + web-push 投递：订阅→完成→VAPID 签名加密 POST 达假推送服务）。未测仅剩厂商跳 FCM/APNs——浏览器厂商的服务，非本应用。证据 `results/R2.5/evidence.md`） |
 | REQ-06 | 本文档 §3.6 | 清理 | AC-06a/b | 删除后 npm test 全绿、`npm run check:docs` 通过 | 误删活跃引用模块 | R2.6 | ✅ **完成**（AC-06a 两命令全绿：3325 pass/0 fail + 847 引用解析；AC-06b 五层数据流图入 `docs/agents/sessions.md`。删除前实证零生产调用——模块仅被自己的测试覆盖；连带更新：守卫清单移除 `__piSessionScanCache`、golden-set 干扰项换为仍存在的 `lib/session-data-cache.ts`、allowlist 收录两处历史记录。证据 `results/R2.6/evidence.md`） |
@@ -100,6 +100,8 @@
 **出口判据**：棘轮只降不升；每轮压降后 `--update` 同步基线。
 
 **2026-12-04 本轮（R2.3）**：77/96/25 → **59/70/10**。手段：`lib/agent-dir.ts` 收敛 22 处 `getAgentDir`/`CONFIG_DIR_NAME` 直接 import（值边界放 `lib/`，因 ESLint 禁止 `lib/pi/` import SDK——那里只做类型镜像）；`lib/types.ts` 增 `ThinkingLevel` 结构联合（8 文件脱 SDK）；`lib/scheduled-tasks/global-slot.ts` 收敛三处 `globalThis` 断言为一处；`lib/image-blocks.ts` 收敛 ChatInput/MessageView 三处 flat image 断言；`TitleAgentSource` 结构类型替掉 auto-name 路由的 SDK 会话断言；`AgentSessionLike` 增 `agent.state.messages/model`、`streamFunction`、`getApiKey` 等真实会话字段。剩余 10 处断言均为正当逃逸口（SDK 私有字段写入、DOM 结构失配、facade 转换本身、MCP 联合类型）。
+
+**2026-12-06 本轮（R2.14）**：59/72/10 → **49/62/8**，基线已 `--update` 同步。手段：`McpExposure`/`ResourceDiagnostic`/`SettingsManager`/`AgentMessage`/`StreamFn` 类型经 `lib/pi-types.ts` 再导出（5 个 importer 脱 SDK，含 `lib/api-types.ts` 整体脱 SDK）；`SlashCommandInfo` 改从 `lib/pi/session-commands` 结构性接口导入（tools.ts 连值 import 一起消失）；`SessionManager` 值调用收敛进 `lib/session-manager-access.ts`（`openSessionManager`/`listAllSessionInfos`，rpc-manager.ts 与 web-push.ts 脱 SDK）；`session-tool-selection.ts` 的 `SessionManager` 参数结构化为 `SessionManagerLike`（只用 `appendCustomEntry`）；`shared-stream.ts` 两处 DOM 结构失配断言以接口 `any` 回调参数消除。剩余 8 处断言均为正当逃逸口（SDK 私有字段写入、DOM this 型参、facade 转换本身、MCP 联合类型、ExtensionAPI 桩、globalThis 符号槽、Node 计时器）。
 
 ### 3.4 REQ-04：lib → hooks 分层倒挂（P1，0.5 天）
 

@@ -11,16 +11,21 @@
  * Without Web Locks or BroadcastChannel every tab opens its own stream.
  */
 
+// The callbacks are typed `any` so the real DOM objects (BroadcastChannel,
+// EventSource) are directly assignable without a cast: their handler params
+// carry `this`-types and wider event shapes than these structural interfaces
+// (a cast would be an unsafe assertion; the fakes tests inject stay
+// structurally checked).
 interface SourceLike {
-  onopen: ((event: unknown) => void) | null;
-  onmessage: ((event: { data: string }) => void) | null;
-  onerror: ((event: unknown) => void) | null;
+  onopen: ((event: any) => void) | null;
+  onmessage: ((event: any) => void) | null;
+  onerror: ((event: any) => void) | null;
   readonly readyState: number;
   close(): void;
 }
 
 interface ChannelLike {
-  onmessage: ((event: { data: unknown }) => void) | null;
+  onmessage: ((event: any) => void) | null;
   postMessage(message: unknown): void;
   close(): void;
 }
@@ -57,9 +62,9 @@ function browserEnv(): SharedStreamEnv | null {
   return {
     locks: typeof navigator !== "undefined" ? (navigator as { locks?: LockManagerLike }).locks : undefined,
     createChannel: typeof BroadcastChannel !== "undefined"
-      ? (name) => new BroadcastChannel(name) as unknown as ChannelLike
+      ? (name) => new BroadcastChannel(name)
       : undefined,
-    createSource: (url) => new EventSource(url) as unknown as SourceLike,
+    createSource: (url) => new EventSource(url),
     closedState: EventSource.CLOSED,
   };
 }

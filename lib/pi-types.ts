@@ -19,6 +19,8 @@ import type { CacheWarmingInfo } from "./types";
 import type { UsageCostBreakdownEntry } from "./usage-breakdown";
 
 export type { PiAgentMessage };
+/** Same type under its SDK name, for modules that spell it AgentMessage. */
+export type { PiAgentMessage as AgentMessage };
 
 /**
  * pi's stream function type: what a session runs one-off requests through.
@@ -26,6 +28,13 @@ export type { PiAgentMessage };
  * the type itself.
  */
 export type { StreamFn } from "@earendil-works/pi-agent-core";
+
+/**
+ * SDK members re-exported so modules that only need the *type* never import
+ * the SDK for it (REQ-03): MCP exposure values, resource diagnostics and
+ * the settings manager surface default-preferences reads.
+ */
+export type { McpExposure, ResourceDiagnostic, SettingsManager } from "@earendil-works/pi-coding-agent";
 
 export interface ContextUsage {
   percent: number | null;

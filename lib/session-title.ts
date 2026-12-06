@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
+import type { AgentMessage, StreamFn } from "./pi-types";
 import { getSupportedThinkingLevels, normalizeContext } from "@earendil-works/pi-ai";
 import type {
   Api,

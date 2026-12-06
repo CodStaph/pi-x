@@ -1,6 +1,6 @@
-import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { existsSync, mkdirSync, readFileSync } from "fs";
 import { dirname, join } from "path";
+import { listAllSessionInfos } from "./session-manager-access";
 import webpush from "web-push";
 import { writePrivateFileAtomicSync } from "./atomic-file";
 import { enLocale } from "./i18n/messages/en";
@@ -100,7 +100,7 @@ function getDefaultEnvironment(): WebPushEnvironment {
     async listSessionNames() {
       const names = new Map<string, string>();
       try {
-        for (const session of await SessionManager.listAll()) {
+        for (const session of await listAllSessionInfos()) {
           if (session.name) names.set(session.id, session.name);
         }
       } catch {

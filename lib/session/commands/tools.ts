@@ -1,7 +1,5 @@
 import type { CommandHost } from "./host";
-import type { CommandOf } from "../../pi/session-commands";
-
-import { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
+import type { CommandOf, SlashCommandInfo } from "../../pi/session-commands";
 import type { ToolInfo } from "../../pi-types";
 import { setFollowUpMode, setSteeringMode } from "../../pi/capabilities";
 /** tools command handlers (stage C2-4); send() dispatches on command.type. */

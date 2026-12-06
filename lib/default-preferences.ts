@@ -1,6 +1,6 @@
 import { join } from "path";
 import type { ThinkingLevel } from "./types";
-import type { SettingsManager } from "@earendil-works/pi-coding-agent";
+import type { SettingsManager } from "./pi-types";
 import { displaySettingsPath } from "./enabled-models-runtime";
 
 const THINKING_LEVELS = new Set<ThinkingLevel>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);

@@ -1,8 +1,8 @@
 import { randomUUID } from "crypto";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { existsSync } from "fs";
 import { invalidateSessionListCache } from "./session-reader";
 import { getLocks, getRegistry, getRpcSession } from "./session/registry";
+import { listAllSessionInfos, openSessionManager } from "./session-manager-access";
 import { toSessionEntries } from "./pi/entries";
 import { readSubagentRun, readSubagentSessionResources } from "./subagents";
 import {
@@ -71,7 +71,7 @@ export async function setRpcSessionTools(
       await pending.catch(() => undefined);
       return setRpcSessionTools(sessionId, sessionFile, requestedToolNames);
     }
-    const manager = SessionManager.open(sessionFile, undefined);
+    const manager = openSessionManager(sessionFile);
     if (readSubagentSessionResources(toSessionEntries(manager.getEntries()))) {
       throw new Error("Subagent tool selection is fixed by its profile");
     }
