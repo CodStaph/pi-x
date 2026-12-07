@@ -63,3 +63,10 @@ npm run check:ownership → every high-risk file covered or exempt
 ```
 
 提交：本批（代码）+ 证据与计划文档（docs）。
+
+## 提交
+
+- 代码：`d532816b`（35 文件）+ `2a4c9f1e`（补漏的两个 MCP 文件）
+- 证据与计划文档：`54dc5a34`
+
+（工作直接在 main 上进行，本增量未开 worktree。）
