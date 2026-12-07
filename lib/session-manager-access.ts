@@ -27,8 +27,14 @@ export function openSessionManagerForRead(
  * openSessionManagerForRead this must never fall back to a live runtime's
  * manager — writing through it would corrupt the running session.
  */
-export function openSessionManager(filePath: string): SessionManager {
-  return SessionManager.open(filePath, undefined);
+/**
+ * Open a session file for reading or mutation. Mirrors SessionManager.open's
+ * own signature (an optional session dir scopes where the file is looked up
+ * for id-based paths); callers that only need reads can use
+ * openSessionManagerForRead.
+ */
+export function openSessionManager(filePath: string, sessionDir?: string): SessionManager {
+  return SessionManager.open(filePath, sessionDir);
 }
 
 /**

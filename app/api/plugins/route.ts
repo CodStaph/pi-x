@@ -1,18 +1,12 @@
 import { NextResponse } from "next/server";
 import { existsSync, readFileSync, statSync } from "fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
-import {
-  DefaultPackageManager,
-  getAgentDir,
-  SettingsManager,
-  type PackageSource,
-  type ResolvedPaths,
-  type ResolvedResource,
-} from "@earendil-works/pi-coding-agent";
+import type { PackageSource, ResolvedPaths, ResolvedResource } from "@/lib/pi-types";
+import { getAgentDir } from "@/lib/agent-dir";
+import { DefaultPackageManager, SettingsManager, isPluginSourceCheckable } from "@/lib/plugin-updates";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import { getProjectTrustStatus } from "@/lib/project-trust";
-import { isPluginSourceCheckable } from "@/lib/plugin-updates";
 import type {
   PluginDiagnostic,
   PluginPackageInfo,

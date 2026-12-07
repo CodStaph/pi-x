@@ -1,7 +1,6 @@
-import {
-  SessionManager,
-  getAgentDir,
-} from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./agent-dir";
+import type { SessionManager } from "./pi-types";
+import { openSessionManager as openSessionFile } from "./session-manager-access";
 import { closeSync, type Dirent, fstatSync, openSync, readSync, statSync } from "fs";
 import { readdir } from "fs/promises";
 import { isAbsolute, join, normalize as normalizePath, relative, resolve as resolvePath, sep } from "path";
@@ -544,14 +543,14 @@ export function openSessionManager(
   filePath: string,
   options: { mutable?: boolean } = {},
 ): SessionManager {
-  if (options.mutable) return SessionManager.open(filePath, undefined);
+  if (options.mutable) return openSessionFile(filePath);
 
   const cache = getSmCache();
   const pathKey = sessionPathKey(filePath);
   const stats = sessionFileStats(filePath);
   if (stats === null) {
     cache.delete(pathKey);
-    return SessionManager.open(filePath, undefined);
+    return openSessionFile(filePath);
   }
 
   const cached = cache.get(pathKey);
@@ -562,7 +561,7 @@ export function openSessionManager(
     return cached.sm as SessionManager;
   }
 
-  const sm = SessionManager.open(filePath, undefined);
+  const sm = openSessionFile(filePath);
   // Cached managers are read-only views, and nothing reads a cached entry's
   // tool-result details beyond what the UI renders, so drop the rest before
   // the entry is retained. Extension payloads (browser DOM outlines) can be

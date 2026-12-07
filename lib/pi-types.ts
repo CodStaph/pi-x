@@ -58,9 +58,11 @@ export type {
   ModelScopeDiagnostic,
   ScopedModel,
   SessionInfo,
+  SessionManager,
   ToolDefinition,
   ToolExposure,
 } from "@earendil-works/pi-coding-agent";
+export type { PackageSource, ResolvedPaths, ResolvedResource } from "@earendil-works/pi-coding-agent";
 export type { Credential } from "@earendil-works/pi-ai";
 export type { Api, AssistantMessage, AuthEvent, AuthPrompt, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 

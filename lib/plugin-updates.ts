@@ -4,6 +4,10 @@ import { join } from "path";
 import { promisify } from "util";
 import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "./agent-dir";
+
+// The plugins API composes these two directly (app/api/plugins/route.ts);
+// re-exported so that route never imports the SDK for them (REQ-03).
+export { DefaultPackageManager, SettingsManager };
 import { gt, maxSatisfying, rcompare, valid, validRange } from "semver";
 import type { PluginScope, PluginUpdateResult } from "@/lib/api-types";
 import { nodeCliInvocation } from "./node-cli";

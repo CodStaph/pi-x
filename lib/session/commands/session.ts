@@ -2,7 +2,7 @@ import type { CommandHost } from "./host";
 import type { CommandOf } from "../../pi/session-commands";
 
 import { existsSync } from "fs";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { openSessionManager } from "../../session-manager-access";
 import { cacheSessionPath, invalidateSessionListCache } from "../../session-reader";
 import { invalidateModelsCache } from "../../models-cache";
 import { toSessionEntries } from "../../pi/entries";
@@ -104,11 +104,11 @@ export async function handleForkBranchCommand(host: CommandHost, command: Comman
         if (!existsSync(currentSessionFile)) throw new Error(UNSAVED_SESSION_FORK_ERROR);
 
         const sessionDir = sessionManager.getSessionDir();
-        const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
+        const sourceManager = openSessionManager(currentSessionFile, sessionDir);
         const forkedPath = sourceManager.createBranchedSession(entryId);
         if (!forkedPath) throw new Error("Failed to create forked session");
 
-        const newSessionId = SessionManager.open(forkedPath, sessionDir).getSessionId();
+        const newSessionId = openSessionManager(forkedPath, sessionDir).getSessionId();
         cacheSessionPath(newSessionId, forkedPath);
         invalidateSessionListCache();
         return { cancelled: false, newSessionId };
@@ -130,11 +130,11 @@ export async function handleCloneCommand(host: CommandHost, command: CommandOf<"
 
         return host.withSessionReplacement("clone", async () => {
           const sessionDir = sessionManager.getSessionDir();
-          const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
+          const sourceManager = openSessionManager(currentSessionFile, sessionDir);
           const clonedPath = sourceManager.createBranchedSession(leafId);
           if (!clonedPath || !existsSync(clonedPath)) throw new Error("Failed to clone current session branch");
 
-          const newSessionId = SessionManager.open(clonedPath, sessionDir).getSessionId();
+          const newSessionId = openSessionManager(clonedPath, sessionDir).getSessionId();
           cacheSessionPath(newSessionId, clonedPath);
           invalidateSessionListCache();
           await host.shutdownAfterSessionReplacement("clone");
