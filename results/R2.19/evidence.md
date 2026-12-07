@@ -39,3 +39,5 @@ npm run check:ownership                                   → every high-risk fi
 ```
 
 提交：tests `7c1a2de`；证据与计划文档随本批提交。
+
+本批提交：tests `7c1a2de0`，证据与计划文档 `3afe7d2d`。
