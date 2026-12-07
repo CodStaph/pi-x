@@ -1,4 +1,4 @@
-import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
+import type { McpServerConfig } from "./pi-types";
 import type { McpOAuthCredentialStore, McpOAuthServerStore, PiSdkInternals } from "./pi-sdk-internals";
 
 // What a sign-out of an MCP server bars (ADR 0006, Settings › MCP sign-in):

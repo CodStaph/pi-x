@@ -1,4 +1,4 @@
-import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
+import type { McpServerConfig } from "./pi-types";
 import type { McpRefusalReason, McpScope } from "./api-types";
 import {
   fillMcpImportFields,

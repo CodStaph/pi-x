@@ -1,4 +1,4 @@
-import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { JsonAgentSessionEvent } from "./pi-types";
 import { slimToolExecutionResult, slimToolResultMessage } from "./tool-result-details";
 import { isForwardedEvent } from "./pi/events";
 import { withoutContentSignatures, withoutMessageSignatures } from "./message-signatures";

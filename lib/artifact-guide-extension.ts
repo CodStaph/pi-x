@@ -1,4 +1,4 @@
-import type { InlineExtension } from "@earendil-works/pi-coding-agent";
+import type { InlineExtension } from "./pi-types";
 
 // Re-exported so a fork module can type an extension without adding another SDK
 // import site (scripts/sdk-boundary.test.mjs ratchets those).

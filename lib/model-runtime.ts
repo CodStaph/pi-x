@@ -1,8 +1,7 @@
-import {
-  createAgentSessionServices,
-  getAgentDir,
-  ModelRuntime,
-} from "@earendil-works/pi-coding-agent";
+import { createAgentSessionServices, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./agent-dir";
+
+export { ModelRuntime };
 import { join } from "node:path";
 
 /**

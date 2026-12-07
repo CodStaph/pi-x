@@ -1,4 +1,4 @@
-import type { McpExposure, McpServerConfig } from "@earendil-works/pi-coding-agent";
+import type { McpExposure, McpServerConfig } from "@/lib/pi-types";
 import type {
   FreshFolderTrustBreadth,
   McpConfigFieldRef,

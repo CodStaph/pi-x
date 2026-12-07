@@ -1,11 +1,6 @@
-import {
-  createBashToolDefinition,
-  createLocalBashOperations,
-  getAgentDir,
-  type BashOperations,
-  type InlineExtension,
-  type LoadExtensionsResult,
-} from "@earendil-works/pi-coding-agent";
+import { createBashToolDefinition, createLocalBashOperations } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "./agent-dir";
+import type { BashOperations, InlineExtension, LoadExtensionsResult } from "./pi-types";
 import { join } from "node:path";
 
 const HOST_EXTENSION_NAME = "pi-web-project-command-environment";

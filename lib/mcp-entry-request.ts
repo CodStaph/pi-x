@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
-import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
+import type { McpServerConfig } from "./pi-types";
 import { getAgentDir } from "./agent-dir";
 import type { McpErrorResponse, McpRefusalReason, McpScope } from "./api-types";
 import { isMcpDisabledByOperator, MCP_DISABLE_VARIABLE } from "./builtin-extensions";

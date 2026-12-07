@@ -1,11 +1,8 @@
 import type { ThinkingLevel } from "./types";
-import {
-  resolveModelScopeWithDiagnostics,
-  type ModelRuntime,
-  type ModelScopeDiagnostic,
-  type ScopedModel,
-} from "@earendil-works/pi-coding-agent";
-import type { Api, Model } from "@earendil-works/pi-ai";
+import { resolveModelScopeWithDiagnostics } from "@earendil-works/pi-coding-agent";
+import type { ModelRuntime, ModelScopeDiagnostic, ScopedModel } from "./pi-types";
+import type { Api, Model } from "./pi-types";
+
 import {
   findUnauthenticatedProvidersForPattern,
   type ModelScopeWarning,

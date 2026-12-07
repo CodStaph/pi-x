@@ -1,11 +1,6 @@
-import { Type } from "@earendil-works/pi-ai";
-import {
-  defineTool,
-  type ExtensionContext,
-  type InlineExtension,
-  type LoadExtensionsResult,
-  type ToolExposure,
-} from "@earendil-works/pi-coding-agent";
+import { defineTool } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, InlineExtension, LoadExtensionsResult, ToolExposure } from "./pi-types";
+import { Type } from "./pi-ai-values";
 import {
   SUBAGENT_CONTROL_TOOL_NAMES,
   type SubagentProfile,

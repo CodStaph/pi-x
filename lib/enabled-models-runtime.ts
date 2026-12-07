@@ -1,12 +1,9 @@
 import { homedir } from "os";
 import { join, sep } from "path";
-import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
-import type { Api, Model } from "@earendil-works/pi-ai";
-import {
-  resolveModelScopeWithDiagnostics,
-  SettingsManager,
-  type ModelRuntime,
-} from "@earendil-works/pi-coding-agent";
+import { getBuiltinProviders } from "./pi-ai-values";
+
+import { resolveModelScopeWithDiagnostics, SettingsManager } from "@earendil-works/pi-coding-agent";
+import type { Api, Model, ModelRuntime } from "./pi-types";
 import {
   computeEnabledModelsState,
   modelRefProvider,

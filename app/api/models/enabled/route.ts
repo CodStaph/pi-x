@@ -1,8 +1,9 @@
 import { stat } from "fs/promises";
 import { resolve } from "path";
-import { SettingsManager, type ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { SettingsManager } from "@earendil-works/pi-coding-agent";
+import type { ModelRuntime } from "@/lib/pi-types";
 import { getAgentDir } from "@/lib/agent-dir";
-import type { Api, Model } from "@earendil-works/pi-ai";
+import type { Api, Model } from "@/lib/pi-types";
 import {
   clearEnabledModels,
   constrainProviderEntries,

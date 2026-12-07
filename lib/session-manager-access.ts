@@ -1,5 +1,6 @@
 import { existsSync } from "fs";
-import { SessionManager, type SessionInfo } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionInfo } from "./pi-types";
 import { getRpcSession } from "./rpc-manager";
 
 /**

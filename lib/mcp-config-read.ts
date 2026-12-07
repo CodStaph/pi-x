@@ -1,6 +1,6 @@
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
+import type { McpServerConfig } from "./pi-types";
 import { CONFIG_DIR_NAME } from "./agent-dir";
 import type {
   CodemodeSandboxStatus,

@@ -36,6 +36,34 @@ export type { StreamFn } from "@earendil-works/pi-agent-core";
  */
 export type { McpExposure, ResourceDiagnostic, SettingsManager } from "@earendil-works/pi-coding-agent";
 
+/**
+ * More SDK types re-exported for the same reason (REQ-03): the MCP config
+ * and transport shapes the MCP cluster reads and writes, the inline-extension
+ * and tool-exposure contracts extensions declare, the model scope math's
+ * inputs and outputs, and the auth flow's event/prompt pair.
+ */
+export type {
+  BashOperations,
+  ExtensionAPI,
+  ExtensionContext,
+  ExtensionFactory,
+  InlineExtension,
+  JsonAgentSessionEvent,
+  LoadedMcpConfig,
+  LoadExtensionsResult,
+  McpServerConfig,
+  McpServerEntry,
+  McpTransportFactory,
+  ModelRuntime,
+  ModelScopeDiagnostic,
+  ScopedModel,
+  SessionInfo,
+  ToolDefinition,
+  ToolExposure,
+} from "@earendil-works/pi-coding-agent";
+export type { Credential } from "@earendil-works/pi-ai";
+export type { Api, AssistantMessage, AuthEvent, AuthPrompt, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
+
 export interface ContextUsage {
   percent: number | null;
   contextWindow: number;

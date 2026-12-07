@@ -1,4 +1,4 @@
-import type { McpServerConfig, McpTransportFactory } from "@earendil-works/pi-coding-agent";
+import type { McpServerConfig, McpTransportFactory } from "./pi-types";
 import type { McpConfigFieldRef } from "./api-types";
 import { findWebPasswordField, resolvedConfigValues, WEB_PASSWORD_VARIABLE, type McpResolvedConfigValue } from "./mcp-config-values";
 import type { PiSdkInternals } from "./pi-sdk-internals";

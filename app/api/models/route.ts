@@ -1,8 +1,9 @@
 import { stat } from "fs/promises";
 import { resolve } from "path";
-import { createAgentSessionServices, type SettingsManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSessionServices } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@/lib/agent-dir";
-import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import type { SettingsManager } from "@/lib/pi-types";
+import { getSupportedThinkingLevels } from "@/lib/pi-ai-values";
 import {
   loadModelsWithCache,
   withModelRuntimeError,

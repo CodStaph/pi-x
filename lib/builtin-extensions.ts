@@ -1,18 +1,13 @@
 import { join } from "node:path";
+import { CONFIG_DIR_NAME } from "./agent-dir";
 import {
-  CONFIG_DIR_NAME,
   createCodemodeExtension,
   createMcpExtension,
   createToolSearchExtension,
   DefaultPackageManager,
   SettingsManager,
-  type ExtensionAPI,
-  type ExtensionContext,
-  type ExtensionFactory,
-  type InlineExtension,
-  type LoadedMcpConfig,
-  type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ExtensionFactory, InlineExtension, LoadedMcpConfig, ToolDefinition } from "./pi-types";
 import { McpHost, type McpHostOptions } from "./mcp-host";
 import { createPiWebMcpTransportFactory } from "./mcp-transport";
 import { loadPiSdkInternals, type PiSdkInternals, type PiSdkInternalsResult } from "./pi-sdk-internals";

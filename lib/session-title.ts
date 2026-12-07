@@ -1,13 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentMessage, StreamFn } from "./pi-types";
-import { getSupportedThinkingLevels, normalizeContext } from "@earendil-works/pi-ai";
-import type {
-  Api,
-  AssistantMessage,
-  Context,
-  Model,
-  SimpleStreamOptions,
-} from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Context, Model, SimpleStreamOptions } from "./pi-types";
+import { getSupportedThinkingLevels, normalizeContext } from "./pi-ai-values";
 import type { ThinkingLevel } from "./types";
 
 /** The part of an agent the title request is built from (structural, so the route and its tests never import the SDK for it). */
