@@ -7,7 +7,7 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
-const { validateCommitMessage } = await jiti.import("./commit-msg-validate.mjs");
+const { validateCommitMessage, validateStagedRootFiles } = await jiti.import("./commit-msg-validate.mjs");
 
 const codeCommit = `R2.1 refactor(lib): extract AgentSessionWrapper to lib/session/wrapper.ts
 
@@ -96,4 +96,23 @@ test("a Chinese no-behavior-change declaration satisfies the exempt track", () =
 
 无行为变更`);
   assert.deepEqual(result.problems, []);
+});
+
+test("REQ-09: staged root files inside the allowlist pass", () => {
+  assert.deepEqual(
+    validateStagedRootFiles(["package.json", ".gitignore", "README.md"]),
+    [],
+  );
+});
+
+test("REQ-09: a staged root file outside the allowlist is rejected", () => {
+  const problems = validateStagedRootFiles(["scan.tmp"]);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /root file "scan\.tmp" is not in the root allowlist/);
+  assert.match(problems[0], /ALLOWED_ROOT_FILES/);
+});
+
+test("REQ-09: a root bundle and an empty list are handled", () => {
+  assert.equal(validateStagedRootFiles(["cb-sidebar.js"]).length, 1);
+  assert.deepEqual(validateStagedRootFiles([]), []);
 });

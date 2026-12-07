@@ -69,3 +69,7 @@ e2e_*.mjs
 
 # generated retrieval measurement set (npm run build:retrieval-set)
 lib/context-retrieval/eval/golden-set.generated.json
+
+# repo-root scratch: scan.tmp and friends never belong in history
+/*.tmp
+/*.log

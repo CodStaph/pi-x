@@ -34,7 +34,7 @@
 | REQ-06 | 本文档 §3.6 | 清理 | AC-06a/b | 删除后 npm test 全绿、`npm run check:docs` 通过 | 误删活跃引用模块 | R2.6 | ✅ **完成**（AC-06a 两命令全绿：3325 pass/0 fail + 847 引用解析；AC-06b 五层数据流图入 `docs/agents/sessions.md`。删除前实证零生产调用——模块仅被自己的测试覆盖；连带更新：守卫清单移除 `__piSessionScanCache`、golden-set 干扰项换为仍存在的 `lib/session-data-cache.ts`、allowlist 收录两处历史记录。证据 `results/R2.6/evidence.md`） |
 | REQ-07 | 本文档 §3.7 | 扩展 | AC-07a/b | 并发表驱动测试通过 | 重复通知/误驱逐可复现 | R2.7 | ✅ **完成**（并发维度进 reducer：prompting/compacting/branch-summary 携带 queued 计数、prompt-queued 信号、agent-start 消费、agent-end/compaction-end/branch-summary-finished 保留——途中修掉一个真 bug：compaction-end 忽略 queued 会 settle 成 idle 违反 flags；通知去重服务端窗口语义（PI_WEB_PUSH_DEDUP_MS 30s 可注入）+ 测试化；busy 上限与回收阶梯入 docs/agents/state-authority.md。AC-07a 并发表 3 会话无串扰 + 无误驱逐 + 去重 5 例全绿（3334 pass/0 fail）。证据 results/R2.7/evidence.md） |
 | REQ-08 | 本文档 §3.8 | 治理 | AC-08a | 哨兵可全删且行为断言全绿 | 哨兵删除后回归逃逸 | R2.8 | 🔄 **进行中**（持续；R2.16：wrapper 空闲计时器哨兵 → mock timers 行为断言，删除；startup 编排哨兵保留原因已标注（进程内假 SDK 链不可行）。证据 `results/R2.8/`、`results/R2.10/`、`results/R2.11/`） |
-| REQ-09 | 本文档 §3.9 | 卫生 | AC-09a/b | git status 无根目录垃圾 | 垃圾文件再次入库 | R2.9 | ✅ **完成**（根级垃圾文件 cb-sidebar.js/scan.tmp 实证被误提交进 ec26ca12——git ls-files 跟踪而 git status 干净，常规审查不可见；git rm 删除，根级清零，grep 零引用。AC-09a/b 均满足。证据 `results/R2.9/evidence.md`） |
+| REQ-09 | 本文档 §3.9 | 卫生 | AC-09a/b | git status 无根目录垃圾 | 垃圾文件再次入库 | R2.9 | ✅ **完成**（R2.9：根级垃圾实证被误提交进 ec26ca12——git ls-files 跟踪而 git status 干净，常规审查不可见；git rm 删除，根级清零，grep 零引用。R2.17：.gitignore 根级 scratch 模式 + commit-msg 根文件守卫，双层防线防「再次入库」，端到端负例实证。AC-09a/b 均满足。证据 `results/R2.9/evidence.md`） |
 | REQ-10 | §7.2 规范强制 | 基建 | AC-10a/b/c | hook 拦截违规提交 | 违规提交成功入库 | R2.12 | ✅ **完成**（commit-msg hook：三轨校验（代码轨 Task-Id+Spec-Ref 且与首行任务号一致、文档轨 Spec-Id、豁免轨声明）+ 11 例单测；pre-push：npm test 失败即拒（假 npm 实证 exit 1）；一键挂载 core.hooksPath（随克隆传播）；CI 挂载校验（hooks:check 入 ci.yml）。AC-10a/b/c 均满足。证据 `results/R2.12/evidence.md`） |
 
 **满射声明**：每条 AC 至少一个正例与一个负例；负例语料为既有测试/新增测试文件，诊断码口径以 `lib/agent-error-codes.ts` 既有词汇为准（本计划不新增诊断码）。
@@ -175,6 +175,8 @@
 | AC-09b context-retrieval 系列分批提交，每批附无行为变更声明 | 提交记录 | 48 项改动继续滞留 |
 
 **2026-12-06 完成（R2.9）**：根级垃圾文件 `cb-sidebar.js`（272KB 压缩的 CodeBuddy 文档侧栏 dist bundle）与 `scan.tmp`（27KB 压缩 JS）实证被误提交进 ec26ca12（context retrieval 提交，commit message 的「shells cleanup」条目）——`git ls-files` 实证跟踪状态而 `git status` 干净（已提交故常规审查不可见），这正是 AC-09a 要防的形态。`git rm` 删除：根级垃圾清零、grep 实证零引用、测试不受影响（3334 pass/0 fail）。AC-09b（context-retrieval 未提交改动分批提交）：git status 除本次删除外干净——该风险项随 ec26ca12 提交已消解。
+
+**2026-12-06 补充（R2.17）**：WHAT 第三项「`.gitignore` 补模式」落地——双层防线防「垃圾再入库」（AC-09a 负例）：(1) `.gitignore` 增根级 scratch 模式（`/*.tmp`、`/*.log`）——`git add` 直接拒绝；(2) commit-msg hook 增根文件守卫（`validateStagedRootFiles` + `ALLOWED_ROOT_FILES` 白名单，当前根级合法文件全列）——暂存区出现白名单外的根文件即拒提交。端到端负例实证：`git add -f scan.tmp` 后真实提交流程被 hook 拦下（输出 block）；白名单内文件（package.json/.gitignore）正常入库。单测 +3 例（白名单内过、白名单外拒、空列表过）。
 
 ### 3.10 REQ-10：L2 本地门禁挂载（基建，2 天）
 

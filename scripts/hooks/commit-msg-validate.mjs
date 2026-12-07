@@ -14,6 +14,49 @@
 
 export const FIRST_LINE_PATTERN = /^(\S+)\s+([a-z]+)\(([^)]+)\):\s(.+)$/;
 
+/**
+ * Root-level files a commit may stage (REQ-09). Anything else landing at the
+ * repo root is scratch — `scan.tmp`, a minified tool sidebar bundle — and
+ * the commit-msg hook rejects it instead of letting it into history, where
+ * review cannot see it (it sits clean in `git status` once committed).
+ * Adding a new root file deliberately means adding it here first.
+ */
+export const ALLOWED_ROOT_FILES = [
+  ".gitattributes",
+  ".gitignore",
+  "AGENTS.md",
+  "CONTEXT.md",
+  "LICENSE",
+  "README.md",
+  "README.zh-CN.md",
+  "SDD-Plus开发规范.md",
+  "eslint.config.mjs",
+  "instrumentation-node.ts",
+  "instrumentation.ts",
+  "next.config.ts",
+  "package-lock.json",
+  "package.json",
+  "postcss.config.mjs",
+  "proxy.ts",
+  "tailwind.config.ts",
+  "tsconfig.json",
+];
+
+/**
+ * Validate the root-level files staged for a commit (REQ-09): each file not
+ * in ALLOWED_ROOT_FILES is a problem; an empty list passes.
+ * @param {string[]} stagedRootFiles staged paths without a directory slash
+ * @returns {string[]} human-readable problems
+ */
+export function validateStagedRootFiles(stagedRootFiles) {
+  return stagedRootFiles
+    .filter((file) => !ALLOWED_ROOT_FILES.includes(file))
+    .map((file) => (
+      `root file "${file}" is not in the root allowlist — remove it, or add it to`
+      + " ALLOWED_ROOT_FILES in scripts/hooks/commit-msg-validate.mjs"
+    ));
+}
+
 /** Matches the declaration an exempt commit must carry (§2.3). */
 export const DECLARATION_PATTERN = /(?:^|\n)\s*(?:no behavior change\b|行为不变|无行为变更)/;
 
