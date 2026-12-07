@@ -41,3 +41,8 @@ route 值、models 路由簇、export 路由、instrumentation-node）——继�
 composition root 建边界，边际递减，不建议。
 
 提交：代码一批 + 证据与计划文档一批。
+
+## 提交
+
+- 代码：`54e0825f`（9 文件）
+- 证据与计划文档：`5e57a883`
