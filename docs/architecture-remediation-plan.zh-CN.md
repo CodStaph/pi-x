@@ -28,7 +28,7 @@
 |---|---|---|---|---|---|---|---|
 | REQ-01 | 本文档 §3.1 | 重构 | AC-01a/b/c/d（见 §3.1） | tsc 通过 + npm test 0 失败 | 拆分后行为变更（既有测试失败） | R2.1 | **已完成**（四步提交 `7b6e8afe`/`2ec45e46`/`02034735` + 合入 `0ac7297c`；rpc-manager.ts 收敛为 210 行 re-export 兼容层，31 命令 dispatch 单点委托 commands/*.ts；证据 `results/R2.1/evidence.md`） |
 | REQ-02 | 本文档 §3.2 | 重构 | AC-02a/b/c | reducer 表驱动测试全绿 | 传输层持有业务 state | R2.2 | **已完成**（e8a9b003 + 3b9df86e，client-state.ts 纯函数 reducer + transport.ts 传输层外移；G5-08 审计补档证据 `results/R2.2/evidence.md`） |
-| REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 🔄 **进行中**（持续；R2.21 本轮 49/62/8 → **30/41/8**，基线已同步：26 个 SDK 类型经 pi-types.ts 再导出、值导入收敛进 agent-dir/model-runtime/新建 pi-ai-values 边界，19 文件脱 SDK。证据 `results/R2.21/evidence.md`） |
+| REQ-03 | 本文档 §3.3 | 约束 | AC-03a/b | drift:sdk 实测 ≤ 基线 | 新增直接 import 未走 facade | R2.3 | 🔄 **进行中**（持续；R2.21 本轮 49/62/8 → **30/41/8**；R2.23 续轮 **27/39/8**：plugins 路由/session-reader/session 命令/skill-frontmatter 四文件脱 SDK（类型经 pi-types、值经 agent-dir/plugin-updates/sdk-frontmatter/session-manager-access 边界）。证据 `results/R2.21/evidence.md`、`results/R2.23/evidence.md`） |
 | REQ-04 | 本文档 §3.4 | 重构 | AC-04a/b | `grep 'from "@/hooks' lib` 为空 | 类型仍从 hook 导入 | R2.4 | **已完成**（AgentPhase 下沉 `lib/session/state.ts`，hook re-export；ESLint `lib/**` 禁 `@/hooks/*` 规则挂载，证据 `results/R2.4/evidence.md`） |
 | REQ-05 | 本文档 §3.5 | 约束 | AC-05a/b | 写入点清单测试通过 | 未登记的新写入点 | R2.5 | ✅ **完成**（AC-05a 守卫 + AC-05b 全层已执行：`test/state-guards/` 三守卫；`dual-server-protocol.mjs` 双服务器 13/13（HTTP+SSE）；`browser-protocol.mjs` 真 Chromium 9/9（侧栏渲染 A/B + web-push 投递：订阅→完成→VAPID 签名加密 POST 达假推送服务）。未测仅剩厂商跳 FCM/APNs——浏览器厂商的服务，非本应用。证据 `results/R2.5/evidence.md`） |
 | REQ-06 | 本文档 §3.6 | 清理 | AC-06a/b | 删除后 npm test 全绿、`npm run check:docs` 通过 | 误删活跃引用模块 | R2.6 | ✅ **完成**（AC-06a 两命令全绿：3325 pass/0 fail + 847 引用解析；AC-06b 五层数据流图入 `docs/agents/sessions.md`。删除前实证零生产调用——模块仅被自己的测试覆盖；连带更新：守卫清单移除 `__piSessionScanCache`、golden-set 干扰项换为仍存在的 `lib/session-data-cache.ts`、allowlist 收录两处历史记录。证据 `results/R2.6/evidence.md`） |
@@ -94,7 +94,7 @@
 
 | AC | oracle | 负例 |
 |---|---|---|
-| AC-03a `npm run drift:sdk` 实测 ≤ 基线（棘轮文件为准，2026-12-08 同步为 30/41/8），抬基线须有 reason | 脚本输出 | 超基线未说明 |
+| AC-03a `npm run drift:sdk` 实测 ≤ 基线（棘轮文件为准，2026-12-08 同步为 27/39/8），抬基线须有 reason | 脚本输出 | 超基线未说明 |
 | AC-03b SDK 升级 runbook 四项（drift / drift:sdk / check:ownership / npm test）全绿方可发布 | CI 记录 | 缺一项发布 |
 
 **出口判据**：棘轮只降不升；每轮压降后 `--update` 同步基线。
@@ -104,6 +104,8 @@
 **2026-12-06 本轮（R2.14）**：59/72/10 → **49/62/8**，基线已 `--update` 同步。手段：`McpExposure`/`ResourceDiagnostic`/`SettingsManager`/`AgentMessage`/`StreamFn` 类型经 `lib/pi-types.ts` 再导出（5 个 importer 脱 SDK，含 `lib/api-types.ts` 整体脱 SDK）；`SlashCommandInfo` 改从 `lib/pi/session-commands.ts` 结构性接口导入（tools.ts 连值 import 一起消失）；`SessionManager` 值调用收敛进 `lib/session-manager-access.ts`（`openSessionManager`/`listAllSessionInfos`，rpc-manager.ts 与 web-push.ts 脱 SDK）；`session-tool-selection.ts` 的 `SessionManager` 参数结构化为 `SessionManagerLike`（只用 `appendCustomEntry`）；`shared-stream.ts` 两处 DOM 结构失配断言以接口 `any` 回调参数消除。剩余 8 处断言均为正当逃逸口（SDK 私有字段写入、DOM this 型参、facade 转换本身、MCP 联合类型、ExtensionAPI 桩、globalThis 符号槽、Node 计时器）。证据 `results/R2.14/evidence.md`（G5-08 审计补档）。
 
 **2026-12-08 本轮（R2.21）**：49/62/8 → **30/41/8**，基线已同步。手段：类型侧——`lib/pi-types.ts` 增 26 个 SDK 类型再导出（MCP 配置/传输形状、inline 扩展与工具暴露契约、模型作用域数学输入输出、auth 事件对、SettingsManager/SessionInfo 等），MCP 簇 9 文件、`mcp-host.ts`、`agent-event-wire`、`artifact-guide-extension`、`exact-system-prompt`、`model-catalog-refresh`、`provider-listing-runtime`、`provider-credential-store`、两个 components、login 路由等 19 文件脱 SDK；值侧——新建 `lib/pi-ai-values.ts` 承接 pi-ai 的值（`Type` schema DSL、`getSupportedThinkingLevels`、`normalizeContext`、`completeSimple`、`getBuiltinProviders`），`getAgentDir` 复用 `agent-dir.ts`、`ModelRuntime` 复用 `model-runtime.ts` 边界。仅 `mcp-read-only-policy.ts` 的 `ToolInfo` 留直导（SDK sourceInfo 形状比结构联合精确）；其余值导入为各边界模块正当成员。断言 8 处不变。
+
+**2026-12-08 续轮（R2.23）**：30/41/8 → **27/39/8**，基线已同步。四文件脱 SDK：`app/api/plugins/route.ts`（类型 → pi-types，`getAgentDir` → agent-dir，`DefaultPackageManager`/`SettingsManager` 值经 `plugin-updates.ts` 补的 re-export）；`lib/session-reader.ts`（`SessionManager.open` → session-manager-access 的 `openSessionManager`，类型 → pi-types，`getAgentDir` → agent-dir）；`lib/session/commands/session.ts`（同前）；`lib/skill-frontmatter.ts`（新建 `lib/sdk-frontmatter.ts` 值边界承接 `parseFrontmatter`，与既有 js-yaml 的 `lib/frontmatter.ts` 区分）。`openSessionManager` 增可选 sessionDir 参数（语义不变）。过程留痕：新边界一度误用 `frontmatter.ts` 名覆盖既有文件（git 恢复后改名）；session-reader 别名导入漏改一处致递归（模型配置存储 7 例失败，修复）；原生 .ts 加载器下扩展名省略导入不可解析（按仓库惯例改显式 `.ts`）。剩余 27 个直接 import 多为边界自身与 composition root，继续压降边际递减。
 
 ### 3.4 REQ-04：lib → hooks 分层倒挂（P1，0.5 天）
 
@@ -253,7 +255,7 @@
 | 风险 | 处置 |
 |---|---|
 | REQ-01 拆分窗口撞上不可预判的上游合并（fork-ownership 高风险模型场景） | 独立窗口 + 每步全量测试 + 合并后立即重跑 drift |
-| SDK 每月升级，直接 import 的破坏面短期无法归零（2026-12-08 实测 30 个文件） | REQ-03 持续压降 + runbook 四项门禁 |
+| SDK 每月升级，直接 import 的破坏面短期无法归零（2026-12-08 实测 27 个文件） | REQ-03 持续压降 + runbook 四项门禁 |
 | `globalThis` 单进程假设在桌面多窗口场景无机制级保障 | REQ-05 清单化 + ADR 0008 触发条件监控 |
 | REQ-02 与 REQ-01 同周动事件语义两端 | 执行顺序约束：不同周 |
 | AGENTS.md 被 `next dev` 自动改写，SDD-Plus §3.3 结构对齐受限 | 差异留痕（§0），实质内容已具备 |
