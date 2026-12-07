@@ -1,4 +1,5 @@
-import type { InlineExtension, ToolInfo } from "@earendil-works/pi-coding-agent";
+import type { ToolInfo } from "@earendil-works/pi-coding-agent";
+import type { InlineExtension } from "./pi-types";
 import { MCP_EXTENSION_PATH } from "./mcp-command";
 import { readSessionToolSelection } from "./session-tool-selection";
 import { toSessionEntries } from "./pi/entries";

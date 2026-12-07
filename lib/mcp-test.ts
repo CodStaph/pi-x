@@ -1,4 +1,5 @@
-import { ModelRegistry, type McpExposure, type McpServerConfig, type McpServerEntry } from "@earendil-works/pi-coding-agent";
+import { ModelRegistry } from "@earendil-works/pi-coding-agent";
+import type { McpExposure, McpServerConfig, McpServerEntry } from "./pi-types";
 import type { McpScope, McpTestResult, McpTestState, McpTestTool } from "./api-types";
 import {
   argSecretParts,
