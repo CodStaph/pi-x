@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { existsSync } from "fs";
 import { invalidateSessionListCache } from "./session-reader";
+import { readSessionFavorites } from "./session-favorites";
 import { getLocks, getRegistry, getRpcSession } from "./session/registry";
 import { openSessionManager } from "./session-manager-access";
 import { toSessionEntries } from "./pi/entries";
@@ -148,6 +149,7 @@ function runtimeMessageActivityMs(entry: SessionMessageEntry): number | undefine
  * prompt must temporarily be described from its in-memory SessionManager.
  */
 export function getRpcSessionInfos(options: { includeTransient?: boolean } = {}): SessionInfo[] {
+  const favorites = readSessionFavorites();
   const sessions: SessionInfo[] = [];
   for (const session of getRegistry().values()) {
     if (typeof session.isAlive !== "function" || !session.isAlive()) continue;
@@ -196,6 +198,7 @@ export function getRpcSessionInfos(options: { includeTransient?: boolean } = {})
           status: session.isRunning() ? "running" as const : subagent.status,
         },
       } : {}),
+      ...(favorites.has(header?.id ?? session.sessionId) ? { favorite: true } : {}),
       transient: !persisted,
     });
   }

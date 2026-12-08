@@ -154,6 +154,8 @@ lib/
   rpc-manager.ts      AgentSessionWrapper + registry + startRpcSession
   scheduled-tasks/    scheduler, runner, cron, store, run index for scheduled tasks (see docs/agents/scheduled-tasks.md)
   session-reader.ts   SessionManager wrappers + path cache + buildSessionContext adapter
+  session-favorites.ts  sidebar favorite markers (<agentDir>/desktop/session-favorites.json,
+                       read once per scan / runtime-info build, attached as SessionInfo.favorite)
   tool-presets.ts     PRESET_NONE/DEFAULT/FULL + getPresetFromTools()
   types.ts            shared TypeScript types
   normalize.ts        normalizeToolCalls() — field name mismatch between file format and our types
@@ -224,6 +226,26 @@ hooks/
 - [scheduled-tasks.md](docs/agents/scheduled-tasks.md): scheduled tasks (the Scheduled page): server-side scheduler and its lease, catch-up and overlap rules, read-only default, the run index that hides runs from the project tree, why shared state is on `globalThis`. Files: `lib/scheduled-tasks/**`, `app/api/scheduled-tasks/**`, `instrumentation-node.ts`, `hooks/useScheduledTasks.ts`, `components/scheduled/**`, the Scheduled row in `components/SessionSidebar.tsx`, the page overlay in `components/AppShell.tsx`.
 
 ---
+
+### Sidebar session favorites
+- `lib/session-favorites.ts` persists the sidebar's favorite markers in
+  `<agentDir>/desktop/session-favorites.json` (a plain id array, atomic owner-only
+  writes) beside the other pi-web config. `readSessionFavorites()` runs once per
+  session scan (`mapScannedSession` in `lib/session-reader.ts`) and once per
+  runtime-info build (`getRpcSessionInfos()` in `lib/rpc-manager.ts`), attaching
+  `favorite: true` to `SessionInfo`.
+- `PATCH /api/sessions/[id]` accepts `{ favorite: boolean }` beside `{ name }`;
+  markers are keyed by session id, so they also work for a session that has not
+  flushed its file yet (the session must still exist). Every write invalidates
+  the session list cache; `DELETE` drops the markers of everything its cascade
+  removes so the store cannot rot with deleted ids.
+- The session "…" menu (portal and desktop native menu) toggles the marker; the
+  toggle writes server-side first, then `handleFavoriteChange` in
+  `components/SessionSidebar.tsx` applies it to the local list so the star and the
+  reorder appear instantly — every later list refresh re-attaches the flag from
+  the store.
+- A favorited row renders a gold star at its leading edge, and `buildSessionTree`
+  sorts favorites before non-favorites (recent first) inside each project group.
 
 ### Two kinds of branching — don't confuse them
 - **Fork** (Fork button on user message): creates a new independent `.jsonl` file. Shown as a child in the sidebar tree via `parentSession` header field.

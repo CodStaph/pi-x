@@ -24,6 +24,7 @@ import { startServerPerf } from "@/lib/perf";
 import { computeSessionRevision } from "@/lib/session-revision";
 import { readSubagentRun, readSubagentSessionResources, SUBAGENT_META_TYPE } from "@/lib/subagents";
 import { readSessionToolSelection } from "@/lib/session-tool-selection";
+import { removeSessionFavorites, setSessionFavorite } from "@/lib/session-favorites";
 import { jsonResponse } from "@/lib/json-response";
 
 export async function GET(
@@ -172,17 +173,47 @@ export async function GET(
   }
 }
 
-// PATCH /api/sessions/[id]  body: { name: string }
+// PATCH /api/sessions/[id]  body: { name?: string; favorite?: boolean }
 export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  let body: { name?: string; favorite?: boolean };
   try {
-    const { name } = await req.json() as { name?: string };
-    if (typeof name !== "string") {
-      return NextResponse.json({ error: "name is required" }, { status: 400 });
+    body = await req.json() as { name?: string; favorite?: boolean };
+  } catch {
+    return NextResponse.json({ error: "invalid JSON body" }, { status: 400 });
+  }
+  const { name, favorite } = body;
+  if (name === undefined && favorite === undefined) {
+    return NextResponse.json({ error: "name or favorite is required" }, { status: 400 });
+  }
+  if (name !== undefined && typeof name !== "string") {
+    return NextResponse.json({ error: "name must be a string" }, { status: 400 });
+  }
+  if (favorite !== undefined && typeof favorite !== "boolean") {
+    return NextResponse.json({ error: "favorite must be a boolean" }, { status: 400 });
+  }
+
+  // Favorite markers are keyed by session id, so they work for a session
+  // that has not flushed its file yet — but the session must exist.
+  if (favorite !== undefined) {
+    const filePath = await resolveSessionPath(id);
+    const live = getRpcSession(id);
+    if (!filePath && !live?.isAlive()) {
+      return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
+    setSessionFavorite(id, favorite);
+    invalidateSessionListCache();
+    return NextResponse.json({ ok: true, favorite });
+  }
+
+  if (typeof name !== "string") {
+    return NextResponse.json({ error: "name is required" }, { status: 400 });
+  }
+
+  try {
     const filePath = await resolveSessionPath(id);
     if (!filePath) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
@@ -284,6 +315,9 @@ export async function DELETE(
         pending.push(childId);
       }
     }
+    // Drop favourite markers for everything the delete cascade removes so
+    // the store cannot accumulate ids whose sessions are gone.
+    removeSessionFavorites([...deletedSessionIds]);
     const deletedPaths = new Map<string, string>([[id, filePath]]);
     for (const deletedId of deletedSessionIds) {
       const sessionPath = sessionPaths.get(deletedId);
