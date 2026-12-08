@@ -9,7 +9,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 const repoRoot = process.cwd();
 const hooksDir = join(repoRoot, "scripts", "hooks");

@@ -88,12 +88,12 @@ export function validateCommitMessage(message) {
       ],
     };
   }
-  const [, taskToken, type, scope, description] = match;
+  // The pattern already validated the type and scope; only the task token and description are read here.
+  const [, taskToken, , , description] = match;
   if (!description.trim()) {
     return { track: "exempt", problems: ["first line ends without a description"] };
   }
 
-  const body = lines.slice(1).join("\n");
   const hasTaskId = /(?:^|\n)\s*Task-Id:\s*(\S+)/.exec(message)?.[1];
   const hasSpecRef = /(?:^|\n)\s*Spec-Ref:\s*(\S+)/.exec(message)?.[1];
   const hasSpecId = /(?:^|\n)\s*Spec-Id:\s*(\S+)/.exec(message)?.[1];

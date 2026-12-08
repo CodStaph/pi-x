@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { existsSync } from "fs";
 import { invalidateSessionListCache } from "./session-reader";
 import { getLocks, getRegistry, getRpcSession } from "./session/registry";
-import { listAllSessionInfos, openSessionManager } from "./session-manager-access";
+import { openSessionManager } from "./session-manager-access";
 import { toSessionEntries } from "./pi/entries";
 import { readSubagentRun, readSubagentSessionResources } from "./subagents";
 import {

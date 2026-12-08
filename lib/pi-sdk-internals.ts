@@ -47,7 +47,8 @@ const MEMBERS = {
   getMcpToolExposure: { module: "mcpServers", kind: "function" },
   signInMcpServer: { module: "mcpOAuth", kind: "function" },
   McpOAuthCredentialStore: { module: "mcpOAuth", kind: "class" },
-  McpSignInCancelledError: { module: "mcpOAuth", kind: "class" },
+  // 1.8.0 moved the class into pi-mcp and re-exports it from runtime.js.
+  McpSignInCancelledError: { module: "mcpRuntime", kind: "class" },
   resolveConfigValueOrThrow: { module: "configValues", kind: "function" },
   resolveHeadersOrThrow: { module: "configValues", kind: "function" },
   getConfigValueEnvVarNames: { module: "configValues", kind: "function" },
@@ -60,11 +61,8 @@ export type McpTransport = ReturnType<McpTransportFactory>;
 /** The SDK's `McpOAuthCredentialStore`: per-server OAuth state in `<agent-dir>/mcp-auth.json`. */
 export type McpOAuthCredentialStore = NonNullable<McpExtensionOptions["credentials"]>;
 
-/** One server's slice of the credential store. */
+/** One server's slice of the credential store, including the refresh lock sign-in takes itself. */
 export type McpOAuthServerStore = ReturnType<McpOAuthCredentialStore["forServer"]>;
-
-/** pi-mcp's `McpOAuthStateStore`, which sign-in reads and writes. */
-export type McpOAuthStateStore = Pick<McpOAuthServerStore, "load" | "save">;
 
 /** pi-mcp's `StdioTransportOptions`. */
 export interface StdioTransportOptions {
@@ -188,7 +186,7 @@ export interface McpSignInPrompt {
 
 export interface McpSignInOptions {
   serverUrl: string;
-  store: McpOAuthStateStore;
+  store: McpOAuthServerStore;
   settings: McpOAuthSettings;
   challenge?: McpOAuthChallenge;
   prompt: McpSignInPrompt;

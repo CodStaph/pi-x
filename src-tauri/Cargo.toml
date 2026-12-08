@@ -1,6 +1,6 @@
 [package]
 name = "pi-agent-desktop"
-version = "0.7.2"
+version = "0.8.9"
 description = "Desktop shell for Pi Agent"
 authors = ["pi-agent-desktop contributors"]
 license = "MIT"
@@ -39,6 +39,14 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+# A second launch (slow start, repeated icon clicks) must hand over to the
+# running instance instead of starting another server on the same ports.
+# macOS gets this from LaunchServices and Linux from `ensure_single_instance`.
+tauri-plugin-single-instance = "2"
+# The main window's WebView2 `ProcessFailed` subscription (shell/webview_recovery.rs).
+# Same versions wry already pulls in.
+webview2-com = "0.39"
+windows-core = "0.62"
 # Kill-on-close Job Object for the packaged Node server and the terminal shells
 # it starts (`shell::job`). The crate is already in the lock through tauri; this
 # is the direct dependency the job object calls need.

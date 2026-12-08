@@ -66,7 +66,7 @@ The streaming reply's `t/s` counts estimated tokens from when its first ones sho
 - Every SSE (re)connection is gated on `sessionHookMountedRef`. Under React Strict Mode (`next dev`) the mount-only effect's cleanup clears it and restores it only after the warm-session effect re-runs, so that effect must re-assert it before `maintainEventsConnected()`, or a dev tab never opens its stream.
 
 ## Exported session HTML
-- `/api/sessions/[id]/export` delegates to pi's export helper, then makes the generated HTML's recursive tree helpers iterative, so very deep linear sessions do not overflow the browser call stack.
+- `/api/sessions/[id]/export` delegates to pi's export helper (CLI `--export`, falling back to `dist/core/export-html`). The generated HTML is returned as is: since pi 1.5.0 the template walks the session tree iteratively, so the fork's old string patch was removed with the 1.8.0 upgrade (re-adding it makes every export fail with `sortChildren expected 1 match, found 0`).
 
 ## Session read path — five layers and invalidation
 

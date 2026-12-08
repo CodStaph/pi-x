@@ -5,7 +5,10 @@
  * ./pi-types. Types cannot live here (ESLint keeps lib/pi/ type-only, but a
  * value boundary must be a plain lib/ module like agent-dir.ts).
  */
-export { Type } from "@earendil-works/pi-ai";
+// pi-ai stopped re-exporting TypeBox in 1.5.0 (only its extension loader maps
+// that import). The SDK still types tool parameters with this exact package and
+// version, so the boundary imports it from the same hoisted copy.
+export { Type } from "typebox";
 export { getSupportedThinkingLevels, normalizeContext } from "@earendil-works/pi-ai";
 export { completeSimple } from "@earendil-works/pi-ai/compat";
 export { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";

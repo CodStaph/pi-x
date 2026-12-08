@@ -2,6 +2,7 @@ import { getLatestModelChange, getLatestResponseModel, invalidateSessionListCach
 import { projectTrustReloadOptions } from "../project-trust";
 import { notifySessionComplete } from "../web-push";
 import { createAgentSessionFromServices, createAgentSessionServices, getAgentDir, initTheme, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { dirname, resolve } from "node:path";
 import { resolveVisibleModels, selectInitialModelScope } from "../model-scope";
 import { createProjectCommandBashExtension, preferUserBashExtension } from "../project-command-env";
 import { toSessionEntries } from "../pi/entries";
@@ -123,7 +124,12 @@ export async function startRpcSession(
 
   let sessionManager: SessionManager;
   if (sessionFile) {
-    sessionManager = SessionManager.open(sessionFile, undefined);
+    // pi 1.8.0 makes SessionManager.open(path) without a sessionDir create
+    // /new, /fork and /clone files in the session cwd's default directory.
+    // Pi Web scopes them to the folder the session file lives in, which is
+    // both the old behaviour and the only correct answer for a custom
+    // session directory (--session-dir).
+    sessionManager = SessionManager.open(sessionFile, dirname(resolve(sessionFile)));
   } else {
     if (!cwd) throw new Error("cwd is required for a new session");
     sessionManager = SessionManager.create(

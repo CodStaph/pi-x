@@ -1,6 +1,6 @@
 # 架构改进计划
 
-> 适用范围：本 fork（`@agegr/pi-web` 0.10.x，pi SDK 1.3.0，Next 16，Tauri 2）
+> 适用范围：本 fork（`@agegr/pi-web` 0.10.x，pi SDK 1.8.0，Next 16，Tauri 2）
 > 上游基线：`scripts/fork-ownership.json` 的 `upstreamBaseline`（`main@6fcd7d4` / v0.10.0）
 > 性质：执行计划，不是 ADR。每完成一个阶段，把落地结论补进 `docs/merge-history.md` 或对应 ADR。
 > 本文档由 fork 维护，不进入 upstream 漂移统计。
@@ -56,7 +56,7 @@
 | 主轴 | 频率（近期证据） | 现有应对 |
 |---|---|---|
 | 上游合并 | 每月多次（segment E/F/G、v0.10.0 合并） | `scripts/fork-ownership.json`、`scripts/measure-fork-drift.mjs`、`test/merge-guards/fork-extractions.test.mjs`、`docs/merge-history.md` |
-| SDK 升级 | 约每月一次（0.86 → 0.87.1 → 0.99 → 1.0.0 → 1.0.2 → 1.3.0） | 适配代码 + `AGENTS.md` 注释 + 回归测试 |
+| SDK 升级 | 约每月一次（0.86 → 0.87.1 → 0.99 → 1.0.0 → 1.0.2 → 1.3.0 → 1.8.0） | 适配代码 + `AGENTS.md` 注释 + 回归测试 |
 
 **结论：不要再新建治理体系。** 已有机制（risk 分级、cosmetic/structural 漂移区分、autoPushPolicy、merge-guard）质量很高，缺口在于**没有接入 CI**、且**哨兵清单靠人工维护**。
 
@@ -66,7 +66,7 @@
 
 | 核查项 | 结果 |
 |---|---|
-| SDK 来源 | `registry.npmjs.org`，7 个包：`pi-coding-agent`、`pi-agent-core`、`pi-ai`、`pi-tui`、`pi-codemode`、`pi-mcp`、`pi-telemetry`（均 1.3.0） |
+| SDK 来源 | `registry.npmjs.org`，7 个包：`pi-coding-agent`、`pi-agent-core`、`pi-ai`、`pi-tui`、`pi-codemode`、`pi-mcp`、`pi-telemetry`（均 1.8.0；`pi-schema` 自 1.5 起也是独立包） |
 | 包内 `files` | `dist`、`docs`、`examples`、`schemas`、`CHANGELOG` — **无 `src/`** |
 | 仓库中的 SDK 文件 | **0**（`git ls-files`）；`src-tauri/resources/server/node_modules` 是构建产物 |
 | `patch-package` / `overrides` / `resolutions` / vendored fork | **全部没有** |
@@ -101,7 +101,7 @@
 
 ## 阶段 A：SDK 边界收敛（最高优先）
 
-**动机**：1.2 节的 70 个直接 import 与 41 处 `as unknown as` 是**唯一的破坏面**，而 1.4 节证明 SDK 不可 fork、只能隔开。SDK 约每月一次升级（0.86 → 1.3.0），每次都会围绕「事件名、命令名、entry 结构、只读属性、`isIdle` 语义」产生适配工作。目前这些工作以「代码 + `AGENTS.md` 注释 + 回归测试」留存，属于**人记**；阶段 A 把它们变成**机制**。
+**动机**：1.2 节的 70 个直接 import 与 41 处 `as unknown as` 是**唯一的破坏面**，而 1.4 节证明 SDK 不可 fork、只能隔开。SDK 约每月一次升级（0.86 → 1.3.0 → 1.8.0），每次都会围绕「事件名、命令名、entry 结构、只读属性、`isIdle` 语义」产生适配工作。目前这些工作以「代码 + `AGENTS.md` 注释 + 回归测试」留存，属于**人记**；阶段 A 把它们变成**机制**。
 
 > 本阶段全部为新增文件，不动 upstream-owned 代码，也不改变用户可见行为。
 

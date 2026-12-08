@@ -7,6 +7,6 @@
  * module graph (and would not survive Next.js hot reload). Centralising the
  * cast here keeps it in one place instead of three.
  */
-export function globalSlot<T>(key: symbol): Record<symbol, T | undefined> {
+export function globalSlot<T>(_key: symbol): Record<symbol, T | undefined> {
   return globalThis as unknown as Record<symbol, T | undefined>;
 }

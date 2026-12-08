@@ -588,10 +588,6 @@ test("queues extension dialogs and custom panels by request id instead of sharin
     source.indexOf("  const respondToExtensionUi = useCallback"),
     source.indexOf("  const sendExtensionCustomInput = useCallback"),
   );
-  const closedSource = source.slice(
-    source.indexOf('      case "extension_ui_closed":'),
-    source.indexOf("  handleAgentEventRef.current = handleAgentEvent;"),
-  );
 
   assert.match(
     source,

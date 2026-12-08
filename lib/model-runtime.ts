@@ -1,4 +1,4 @@
-import { createAgentSessionServices, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { createAgentSessionServices, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "./agent-dir";
 
 export { ModelRuntime };
@@ -32,4 +32,19 @@ export async function createModelRuntimeWithExtensions(
     resourceLoaderOptions: { noPromptTemplates: true, noThemes: true },
   });
   return services.modelRuntime;
+}
+
+/**
+ * The options pi's TUI passes to `ModelRuntime.login()`. Sign in with ChatGPT
+ * (the `openai` provider's OAuth) refuses to start without this installation's
+ * device ID; pi creates it on first use and keeps it as `deviceId` in the
+ * global settings.json, so the TUI and Pi Web sign in as the same host.
+ * `flush()` waits for that first write.
+ */
+export function createLoginOptions(agentDir = getAgentDir()) {
+  const settingsManager = SettingsManager.create(agentDir, agentDir);
+  return {
+    options: { getDeviceId: () => settingsManager.getOrCreateDeviceId() },
+    flush: () => settingsManager.flush(),
+  };
 }

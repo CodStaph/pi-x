@@ -26,15 +26,12 @@ import { clearDraft, getDraft, rekeyDraft, restoreDraftSubmission } from "@/lib/
 import type { AgentPhase } from "@/lib/session/state";
 import {
   INITIAL_CLIENT_STATE,
-  PENDING_BASH_OUTPUT_CAP,
   reduceClientEvent,
   type ClientSessionState,
+  type QueuedMessages,
 } from "@/lib/session/client-state";
 import {
   createAgentEventStream,
-  EVENT_STREAM_READY_TIMEOUT_MS,
-  EVENT_STREAM_RECONNECT_DELAY_MS,
-  AGENT_STATE_RECONCILE_MS,
   BASH_STATE_RECONCILE_MS,
   reconcileAgentState,
   useAgentStatePolling,
@@ -54,8 +51,6 @@ import { mergeSessionStats, type SessionFileStats } from "@/lib/session-stats";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { AgentEventConnection } from "@/lib/agent-event-connection";
 import { isNestedToolExecutionEvent, isSystemMessageEvent } from "@/lib/agent-event-wire";
-import { getToolExecutionProgress } from "@/lib/tool-execution-progress";
-import { CODEMODE_TOOL_NAME, getCodemodeProgress } from "@/lib/codemode-view";
 import { updateExtensionWidgets } from "@/lib/extension-widgets";
 import { bareMcpOpensSettings } from "@/lib/mcp-command";
 import type { SettingsSection } from "@/lib/settings-navigation";
@@ -119,10 +114,7 @@ export interface SessionAutomation {
   followUpMode: string | null;
 }
 
-export interface QueuedMessages {
-  steering: string[];
-  followUp: string[];
-}
+export type { QueuedMessages };
 
 function normalizeQueuedMessages(q?: { steering?: string[]; followUp?: string[] } | null): QueuedMessages {
   return { steering: q?.steering ?? [], followUp: q?.followUp ?? [] };
@@ -696,7 +688,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } else if (destinationDraftKey) {
       restoreDraftSubmission(destinationDraftKey, text, draftImages);
     }
-  }, [newSessionDraftKey, opts.chatInputRef, resolveComposerDraftKey]);
+  }, [newSessionDraftKey, opts.chatInputRef, resolveComposerDraftKey, sessionHookMountedRef]);
 
   // Editing a past message only prefills the composer; the branch moves when it is sent,
   // so cancelling or reloading never hides the rest of the conversation.
@@ -975,7 +967,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } catch (e) {
       if (isCurrent()) console.error("Failed to load context:", e);
     }
-  }, []);
+  }, [sessionHookMountedRef]);
 
   const loadTools = useCallback(async (sid: string) => {
     const requestId = ++toolsLoadIdRef.current;
@@ -994,7 +986,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       console.error("Failed to load tools:", e);
       return null;
     }
-  }, [onSystemToolsChange, setToolPresetState]);
+  }, [onSystemToolsChange, setToolPresetState, sessionHookMountedRef]);
 
   const promoteNewSession = useCallback((messageCount = 0, firstMessage = "(no messages)") => {
     const sid = sessionIdRef.current;
@@ -1096,7 +1088,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return;
     syncLiveModel(state);
     setSystemPrompt(state.systemPrompt ?? "");
-  }, [ensureNewSession, loadTools, syncLiveModel]);
+  }, [ensureNewSession, loadTools, syncLiveModel, sessionHookMountedRef]);
 
   const loadSystemInfoFor = useCallback(async (kind: "system" | "tools" | "mcp") => {
     await loadSystemInfo();
@@ -1200,7 +1192,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     return () => {
       if (sessionIdRef.current === sid) eventConnectionRef.current?.close();
     };
-  }, [maintainEventsConnected, session?.id]);
+  }, [maintainEventsConnected, session?.id, sessionHookMountedRef]);
 
   useEffect(() => {
     const sid = session?.id;
@@ -1925,7 +1917,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setAgentPhase(null);
       dispatch({ type: "end" });
     }
-  }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, cancelEventStreamGrace, closeEvents, composerDraftKey, reconcileAgentState, restoreSubmission, editEntryId, setEdit]);
+  }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, cancelEventStreamGrace, closeEvents, composerDraftKey, restoreSubmission, editEntryId, setEdit, finishPromptWithoutStream, seedStreamingSnapshot, syncLiveModel]);
 
   const executeBash = useCallback(async (command: string, excludeFromContext: boolean) => {
     if (agentRunningRef.current || bashRunningRef.current) return;
@@ -2566,7 +2558,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       console.error("Failed to set thinking level:", e);
       setCurrentThinkingOverride(null);
     }
-  }, [isNew]);
+  }, [isNew, sessionHookMountedRef]);
 
   const handleSetDefaultThinkingLevel = useCallback(async (level: ConcreteThinkingLevel) => {
     try {
@@ -2626,7 +2618,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } catch (e) {
       console.error("Failed to set tools:", e);
     }
-  }, [cancelEventStreamGrace, clearSlashCommands, closeEvents, loadTools, maintainEventsConnected, setToolPresetState, syncLiveModel]);
+  }, [cancelEventStreamGrace, clearSlashCommands, closeEvents, loadTools, maintainEventsConnected, setToolPresetState, syncLiveModel, sessionHookMountedRef]);
 
   const scrollToMessage = useCallback((element: HTMLElement, viewportOffset = 16) => {
     const container = scrollContainerRef.current;

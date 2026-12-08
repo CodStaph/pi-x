@@ -92,7 +92,7 @@ function startServer(label, cwd, port) {
     "node_modules/next/dist/bin/next", "dev", "-p", String(port), "-H", "127.0.0.1",
   ], {
     cwd,
-    env: (({ NODE_ENV, __NEXT_PRIVATE_ORIGIN, __NEXT_PRIVATE_STANDALONE_CONFIG, ...rest }) => ({
+    env: (({ NODE_ENV: _NODE_ENV, __NEXT_PRIVATE_ORIGIN, __NEXT_PRIVATE_STANDALONE_CONFIG, ...rest }) => ({
       ...rest,
       PI_CODING_AGENT_DIR: agentDir,
       // The fake push service is self-signed; webpush's https.request honors

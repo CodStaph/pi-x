@@ -11,4 +11,5 @@
 export { DesktopAppSection } from "./DesktopAppSection";
 export { WindowControls } from "./WindowControls";
 export { useDesktopChrome, type DesktopChrome } from "./useDesktopChrome";
+export { useReportDesktopReady } from "./useReportDesktopReady";
 export { useWindowDrag } from "./useWindowDrag";

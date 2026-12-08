@@ -1,7 +1,7 @@
 import type { AuthEvent, AuthPrompt } from "@/lib/pi-types";
 import { randomUUID } from "node:crypto";
 import { invalidateModelsCache } from "@/lib/models-cache";
-import { createModelRuntimeWithExtensions } from "@/lib/model-runtime";
+import { createLoginOptions, createModelRuntimeWithExtensions } from "@/lib/model-runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -127,6 +127,7 @@ export async function GET(
       // Also cancel on client disconnect
       abort.signal.addEventListener("abort", cleanup);
 
+      const loginOptions = createLoginOptions();
       try {
         await modelRuntime.login(provider, "oauth", {
           prompt: async (prompt: AuthPrompt) => {
@@ -172,7 +173,7 @@ export async function GET(
             }
           },
           signal: abort.signal,
-        });
+        }, loginOptions.options);
 
         invalidateModelsCache();
         send(controller, { type: "success" });
@@ -185,6 +186,7 @@ export async function GET(
         }
       } finally {
         cleanup();
+        await loginOptions.flush();
         close(controller);
       }
     },

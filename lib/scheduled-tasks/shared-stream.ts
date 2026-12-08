@@ -11,21 +11,21 @@
  * Without Web Locks or BroadcastChannel every tab opens its own stream.
  */
 
-// The callbacks are typed `any` so the real DOM objects (BroadcastChannel,
-// EventSource) are directly assignable without a cast: their handler params
-// carry `this`-types and wider event shapes than these structural interfaces
-// (a cast would be an unsafe assertion; the fakes tests inject stay
-// structurally checked).
+// The callbacks name the DOM event types they receive, so the real objects
+// (EventSource, BroadcastChannel) are directly assignable without a cast:
+// `this`-types are ignored by structural typing, and the parameter types below
+// are the ones the DOM declares (a wider `Event` would reject `onmessage`).
+// The fakes tests inject stay structurally checked.
 interface SourceLike {
-  onopen: ((event: any) => void) | null;
-  onmessage: ((event: any) => void) | null;
-  onerror: ((event: any) => void) | null;
+  onopen: ((event: Event) => void) | null;
+  onmessage: ((event: MessageEvent) => void) | null;
+  onerror: ((event: Event) => void) | null;
   readonly readyState: number;
   close(): void;
 }
 
 interface ChannelLike {
-  onmessage: ((event: any) => void) | null;
+  onmessage: ((event: MessageEvent) => void) | null;
   postMessage(message: unknown): void;
   close(): void;
 }

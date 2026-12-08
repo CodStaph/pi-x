@@ -1,7 +1,7 @@
 // Directly exercise the webpush send path against a local fake push service,
 // using the subscription + VAPID keys the app stored. Isolates "the send
 // path works" from "the completion callback fired".
-import { readFileSync, mkdtempSync, existsSync } from "node:fs";
+import { readFileSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";

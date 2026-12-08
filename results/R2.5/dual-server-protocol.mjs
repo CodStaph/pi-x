@@ -17,10 +17,10 @@
  *Defaults to a scratch dir under the temp dir so the real ~/.pi/agent is
  *never touched.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, readdirSync, writeFileSync, statSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRootUrl = new URL("../../", import.meta.url);
@@ -173,7 +173,7 @@ try {
       cwd: label === "A" ? repoRoot : copyDir,
       // The desktop shell exports these and a fresh next dev dies on them;
       // a normal terminal never sets them, so they are simply absent.
-      env: (({ NODE_ENV, __NEXT_PRIVATE_ORIGIN, __NEXT_PRIVATE_STANDALONE_CONFIG, ...rest }) => ({
+      env: (({ NODE_ENV: _NODE_ENV, __NEXT_PRIVATE_ORIGIN, __NEXT_PRIVATE_STANDALONE_CONFIG, ...rest }) => ({
         ...rest,
         PI_CODING_AGENT_DIR: agentDir,
       }))(process.env),

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { AgentEvent } from "./wrapper";
 import type { AgentStateResponse } from "../pi/session-commands";
+import type { ExtensionStatusItem, ExtensionWidgetItem } from "../types";
+import type { QueuedMessages } from "./client-state";
 
 /** Transport tuning (was hook-local until stage REQ-02 moved it here). */
 export const EVENT_STREAM_READY_TIMEOUT_MS = 60_000;
@@ -61,13 +63,13 @@ export interface AgentStatePollingDeps {
   sessionGenerationRef: { current: unknown };
   promptRunIdRef: { current: unknown };
   syncLiveModel: (state: AgentStateResponse | undefined) => void;
-  setContextUsage: (value: any) => void;
+  setContextUsage: (value: NonNullable<AgentStateResponse["contextUsage"]> | null) => void;
   setIsCompacting: (value: boolean) => void;
-  setQueuedMessages: (value: any) => void;
+  setQueuedMessages: (value: QueuedMessages) => void;
   seedStreamingSnapshot: (message: unknown) => void;
-  setSystemPrompt: (value: any) => void;
-  setExtensionStatuses: (value: any) => void;
-  setExtensionWidgets: (value: any) => void;
+  setSystemPrompt: (value: string | null) => void;
+  setExtensionStatuses: (value: ExtensionStatusItem[]) => void;
+  setExtensionWidgets: (value: ExtensionWidgetItem[]) => void;
   finishPromptWithoutStream: (sid?: string | null, runId?: number) => Promise<void>;
 }
 
@@ -119,7 +121,15 @@ async function reconcileOnce(sid: string, deps: AgentStatePollingDeps): Promise<
     deps.syncLiveModel(state);
     if (state?.contextUsage !== undefined) deps.setContextUsage(state.contextUsage ?? null);
     deps.setIsCompacting(state?.isCompacting ?? false);
-    deps.setQueuedMessages(state?.queuedMessages);
+    // A missing `state` (a dormant session answers `{ running: false }`) must
+    // not touch the queue: the setter takes values, so an absent one used to
+    // be stored as `undefined` behind the `any` that used to type it here.
+    if (state) {
+      deps.setQueuedMessages({
+        steering: state.queuedMessages?.steering ?? [],
+        followUp: state.queuedMessages?.followUp ?? [],
+      });
+    }
     const busy = data.running && state
       && (state.isStreaming || state.isPromptRunning || state.isCompacting);
     if (busy) {

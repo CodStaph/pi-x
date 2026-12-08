@@ -24,6 +24,74 @@ for (const stream of [process.stdout, process.stderr]) {
   };
 }
 
+// Reuse V8's compiled code across launches. The server loads a few hundred
+// modules (Next, the pi SDK) and compiling them is most of its cold-start time;
+// with the cache a relaunch skips that. Needs Node 22.1+, and a cache that
+// cannot be created or read only costs the speed-up.
+try {
+  const cacheDir = process.env.PI_DESKTOP_COMPILE_CACHE_DIR;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const nodeModule = require("node:module");
+  if (cacheDir && typeof nodeModule.enableCompileCache === "function") {
+    nodeModule.enableCompileCache(cacheDir);
+  }
+} catch (cacheError) {
+  console.error("[Pi Agent] compile cache unavailable:", cacheError);
+}
+
+// Startup diagnostics (#157). On some Windows logins the shell's identity
+// probe goes unanswered for over a minute after Next prints "Ready", and the
+// log showed nothing in between. These lines say which it was: the probe never
+// reaching the server, a slow first response, or the event loop being blocked
+// (module loading, antivirus scanning). Observation only, and only for the
+// first few minutes; times are seconds since this Node process started.
+const sinceStart = () => `+${process.uptime().toFixed(1)}s`;
+console.error(`[Pi Agent] launcher started ${sinceStart()} (node ${process.version})`);
+{
+  const STALL_TICK_MS = 250;
+  const STALL_REPORT_MS = 2_000;
+  const WATCH_FOR_MS = 5 * 60_000;
+  const watchUntil = Date.now() + WATCH_FOR_MS;
+  let lastTick = Date.now();
+  const stallWatch = setInterval(() => {
+    const now = Date.now();
+    const gap = now - lastTick - STALL_TICK_MS;
+    lastTick = now;
+    if (gap >= STALL_REPORT_MS) {
+      console.error(`[Pi Agent] event loop blocked for ${gap} ms (ended ${sinceStart()})`);
+    }
+    if (now > watchUntil) clearInterval(stallWatch);
+  }, STALL_TICK_MS);
+  stallWatch.unref();
+
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const http = require("node:http");
+  const originalEmit = http.Server.prototype.emit;
+  let sawConnection = false;
+  let sawRequest = false;
+  http.Server.prototype.emit = function emitWithStartupTiming(event, ...args) {
+    if (event === "connection" && !sawConnection) {
+      sawConnection = true;
+      console.error(`[Pi Agent] first connection accepted ${sinceStart()}`);
+    } else if (event === "request" && !sawRequest) {
+      sawRequest = true;
+      const [request, response] = args;
+      const received = Date.now();
+      const label = `${request?.method ?? "?"} ${String(request?.url ?? "?").split("?")[0]}`;
+      console.error(`[Pi Agent] first request ${label} received ${sinceStart()}`);
+      response?.once?.("finish", () => {
+        console.error(
+          `[Pi Agent] first response ${response.statusCode} sent after ${Date.now() - received} ms (${sinceStart()})`,
+        );
+      });
+    }
+    if (sawConnection && sawRequest && http.Server.prototype.emit === emitWithStartupTiming) {
+      http.Server.prototype.emit = originalEmit;
+    }
+    return originalEmit.call(this, event, ...args);
+  };
+}
+
 const expectedParentPid = Number.parseInt(process.env.PI_WEB_PARENT_PID ?? "", 10);
 
 // A normal App quit is handled by the Rust shell. This small watchdog also
@@ -123,6 +191,41 @@ try {
 } catch (cleanupError) {
   // Cleanup must never keep the server from starting.
   console.error("[Pi Agent] stale-dependency cleanup failed:", cleanupError);
+}
+
+// #149 self-heal: the packaged build ships no `route-cache`, but at runtime
+// Next promotes the build's prerendered page (`server/app/index.html`) into
+// `server/route-cache/` and from then on reads that copy first. The path holds
+// a route hash only — no build id — so after an overwrite install (which adds
+// files and never deletes any) the previous version's page keeps being served
+// while the version number and the new `app/index.html` are already current.
+// Tie the cache to the build: when BUILD_ID differs from the one recorded next
+// to it (or nothing was recorded yet, as on installs that predate this check),
+// drop the cache and record the new id. The marker is written only after the
+// delete succeeded, so a failure is retried on the next start.
+try {
+  const nextDir = path.join(__dirname, ".next-desktop");
+  const buildIdPath = path.join(nextDir, "BUILD_ID");
+  if (fs.existsSync(buildIdPath)) {
+    const buildId = fs.readFileSync(buildIdPath, "utf8").trim();
+    const markerPath = path.join(nextDir, ".route-cache-build-id");
+    let recorded = null;
+    try {
+      recorded = fs.readFileSync(markerPath, "utf8").trim();
+    } catch {
+      // No marker yet.
+    }
+    if (buildId && recorded !== buildId) {
+      fs.rmSync(path.join(nextDir, "server", "route-cache"), { recursive: true, force: true });
+      fs.writeFileSync(markerPath, buildId);
+      console.error(
+        `[Pi Agent] cleared route cache for build ${buildId} (previous: ${recorded ?? "none"}; see issue #149)`,
+      );
+    }
+  }
+} catch (cacheError) {
+  // Cleanup must never keep the server from starting.
+  console.error("[Pi Agent] route-cache cleanup failed:", cacheError);
 }
 
 // The standalone Next.js entrypoint is CommonJS.

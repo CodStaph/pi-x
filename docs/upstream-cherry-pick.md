@@ -1,8 +1,27 @@
-# Upstream cherry-pick candidates (route C)
+# Upstream porting candidates (route C)
 
-Status: **in progress.** This replaces the full-sync plan for v0.12.2; see
-"why not a merge" below. Ported commits land on `main` as normal commits, each
-one carrying its upstream sha.
+Formerly "upstream cherry-pick candidates": since the 2026-11-12 rewrite the
+cherry-pick is only one of two routes (see "Runbook for one change").
+
+Status: **in progress, and the basis changed again on 2026-12-08.** This
+replaces the full-sync plan for v0.12.2; see "why not a merge" below. Ported
+commits land on `main` as normal commits, each one carrying its upstream sha.
+
+**Read this first — upstream rewrote its history.** `git merge-base HEAD
+upstream/main` returns nothing: 0 shared commits, and `upstream/main`'s root
+commit is `9f6d9a2f` (`fix: restore queued messages destroyed by Stop abort
+(#1576)`, 2026-11-12). Everything before that date — every sha in the tables
+below, and the `v0.12.2` this fork was synced from — is no longer an ancestor
+of `upstream/main`. Consequences:
+
+- `git cherry-pick <sha>` against `upstream/main` no longer works, and
+  `git merge upstream/main` is not "a big conflict" but an unrelated-histories
+  merge.
+- A recorded sha still *exists* as an object (tags and previously fetched
+  commits are kept), so the tables remain a record of what landed. Do not
+  re-pick them.
+- Porting is now a **file-level** comparison against a tag: `git diff HEAD
+  v0.21.0 -- <path>`, re-implemented against the fork's own structure.
 
 ## Why not a merge
 
@@ -13,10 +32,10 @@ sides). The five runtime files alone carry 56 conflict hunks
 `components/ChatInput.tsx` 11, `components/AppShell.tsx` 25,
 `lib/session-reader.ts` 1).
 
-Two facts changed the calculus:
+Two facts changed the calculus at v0.12.2 (2026-10-16):
 
-1. **The fork is ahead on the SDK**: upstream v0.12.2 pins pi 1.2.0, this fork
-   runs 1.3.0. A merge would *downgrade* the dependency and force us to
+1. **The fork was ahead on the SDK**: upstream v0.12.2 pinned pi 1.2.0 while
+   this fork ran 1.3.0. A merge would *downgrade* the dependency and force us to
    hand-restore it, while the upstream work in 0.11/0.12 is pi-web's own
    (transcript notices, catalog first message, subagent codemode/MCP extensions,
    signature stripping) rather than SDK adaptation.
@@ -24,14 +43,49 @@ Two facts changed the calculus:
    (ChatMinimap, SessionSearch, sidebar explorer), so a full merge would
    re-introduce conflicts that `test/merge-guards/` exists to catch.
 
-Route C keeps the useful fixes at zero merge surface.
+Route C kept the useful fixes at zero merge surface.
 
-## Runbook for one commit
+### The 2026-12-08 re-measurement
+
+Both facts above are now stale, and the route-C surface is far larger:
+
+- **The SDK direction inverted.** Upstream v0.21.0 pins pi **1.8.0** / Next
+  **16.4.6**; this fork now runs pi **1.8.0** (bumped 2026-12-08) / Next **16.3.8**.
+  The SDK gap is closed, so the dependency argument for taking upstream's set is
+  now only about Next.
+- **Every runtime file the plan counted on has been restructured, on both
+  sides.** Upstream split the wrapper into `upstream/lib/agent-session-wrapper.ts`
+  (2485 lines) + `upstream/lib/agent-events.ts`, leaving an 1110-line
+  `lib/rpc-manager.ts`; this fork split it into a 210-line
+  `lib/rpc-manager.ts` + `lib/session/*` and has no `agent-session-wrapper.ts`
+  at all. Neither refactor is the other's.
+- **Tree-level divergence** (`git diff HEAD upstream/main --shortstat`): 1569
+  files, +125,620 / −108,631 lines. Of the 966 files both trees contain, 561
+  (58%) differ and 405 are identical. Upstream alone moved 884 files
+  (+81,474 / −16,513) between `v0.12.2` and `v0.21.0`.
+- **Three subsystems the fork does not have at all**, each with an upstream
+  ADR: side sessions (ADR 0007), web plugins (ADR 0008), in-place text editing
+  (ADR 0009).
+
+## Runbook for one change
+
+The file-level route is the default since the 2026-11-12 rewrite; cherry-pick
+applies only to a sha that is still an ancestor of the branch being picked from.
 
 ```bash
+# 0. which route is available?
+git merge-base --is-ancestor <sha> upstream/main && echo cherry-pick || echo file-level
+
+# A. file-level (the default)
+git diff HEAD v0.21.0 -- <path>     # what upstream has, against what we have
+# re-implement against the fork's structure, then run the gates below
+
+# B. cherry-pick (only for a sha that is still an ancestor)
 git cherry-pick -n <sha>            # no commit yet, review the conflicts
 # resolve: keep both sides where they touch different concerns, and record the
 # reasoning in the commit message (the next merge will read it)
+
+# gates, either route
 node --experimental-strip-types --test <touched tests>
 node node_modules/typescript/bin/tsc --noEmit
 npm test && npm run lint
@@ -48,6 +102,10 @@ A Windows-only failure in a POSIX-facing test is fixed with
 assertion.
 
 ## Ported
+
+Every sha below records what landed; none of them is a pointer into the current
+`upstream/main` (see the status block). To find the same change again, go by
+subject — `git log --all --grep='<subject>'`, or read it off the tag diff.
 
 | upstream | landed as | note |
 |---|---|---|
@@ -77,6 +135,12 @@ assertion.
 hit means the port needs care, not that it is wrong. `feat`, `style`, `docs` and
 `chore` commits are not listed — most of them are declined UI or dependency work
 the fork already has.
+
+These tables were measured against the pre-rewrite history (upstream ≤
+`v0.12.2`, 2026-10-15). They are kept because the *subjects* are still the
+ranked list of what to look for, but the shas, file counts and "drifted" numbers
+cannot be recomputed against `upstream/main`: re-measure a row with
+`git diff HEAD v0.21.0 -- <files>` before relying on it.
 
 ## Security
 
@@ -153,8 +217,16 @@ that check comes before the cherry-pick.
 | `6742182` fix(build): keep .claude worktrees out of Tailwind's source scan | **Conditional.** The bug needs symlinked `.claude` worktrees (`next build` crashes in a webpack snapshot); this repo has no `.claude` directory, and the fix is a Tailwind `@source not` that can only live in `app/globals.css`, which must stay byte-identical here. Re-check when a `.claude` tree actually exists. |
 | `bf0730c` fix(files): stop overflowing panel tabs from being clipped | **Already solved differently.** The fork styles tabs with `.file-tab-bar` in `app/native-theme.css` (100% height, hidden scrollbar) instead of upstream's inline 36px bar; re-adopting upstream's inline styles would undo the CSS extraction, and its test asserts those inline styles. |
 
-## Applicability check (run before `cherry-pick`)
+`1a94341` was dropped in this first pass and landed later as the scanner series
+(`8e602ca` + `1a94341`) — see "Candidate pool status". The row is kept as the
+record of why a lone port of it was refused.
 
+## Applicability check (run before porting)
+
+0. **Is the sha still reachable?** `git merge-base --is-ancestor <sha>
+   upstream/main`. After the 2026-11-12 rewrite most are not: locate the same
+   change by subject (`git log --all --grep=`), or read it off the tag diff and
+   port it file by file.
 1. **Do the target files exist here, with the same provenance?**
    `git log --oneline -3 -- <path>` — a route that came from a fork commit is a
    different implementation, however similar the filename.
@@ -169,10 +241,17 @@ that check comes before the cherry-pick.
 ## Candidate pool status
 
 After 19 ports and 7 rejections, the automated filter (files exist here, at most
-two manifest hits, no high-risk file) is exhausted. **Series porting is the working
-answer**: the scanner pair (`8e602ca` + `1a94341`) landed as two commits, the first
-of which supplies the imports and tests the second assumes, and neither is usable
-alone.
+two manifest hits, no high-risk file) was exhausted **on the pre-rewrite
+history**. That has to be re-earned, not assumed: the filter cannot run against
+`upstream/main` at all now, so the inventory has to be rebuilt from trees
+(`git ls-tree -r --name-only HEAD` against the same for `v0.21.0`) rather than
+from commits. The three unadopted subsystems listed under "Not ported on
+purpose" are the obvious first work items — each is a feature rather than a
+fix, and none of them is declined UI.
+
+Series porting stays the working technique: the scanner pair (`8e602ca` +
+`1a94341`) landed as two commits, the first of which supplies the imports and
+tests the second assumes, and neither is usable alone.
 
 Measured with the series' own bench (`lib/session-list-scanner.bench.mjs`, 2000
 synthetic sessions / 137 MiB):
@@ -188,19 +267,55 @@ synthetic sessions / 137 MiB):
 That last row is the point of the series: a running session's listing used to
 re-read its whole file on every append.
 
-Remaining candidates all touch the large runtime files the wrapper split would
-rewrite. The next step is either the merge window (stage C2-3/C2-4) or another
-deliberate series.
+What remains in these tables touches the large runtime files — and as of the
+2026-12-08 audit both sides have already rewritten them (this fork's
+`lib/session/*`, upstream's `upstream/lib/agent-session-wrapper.ts`). So the next
+step is no longer "finish the fork's wrapper split first": it is a decision
+about which of the two restructurings wins, or another deliberate series read
+off the tag diff.
 
 ## Not ported on purpose
 
 - `feat` commits adding `ChatMinimap`, `SessionSearch`, the sidebar explorer pane,
   the second mobile toolbar group and the topbar quick-buttons (`AGENTS.md`,
   "Declined upstream UI stays declined").
-- Dependency bumps: the fork is already on pi 1.3.0 / Next 16.3.8.
 - The `0.12.x` release commits themselves.
+
+### Not decided yet (2026-12-08 audit)
+
+Neither declined nor ported — these postdate the candidate tables and need a
+decision:
+
+- **Dependency generations.** Upstream is on pi 1.8.0 / Next 16.4.6, this fork on
+  pi 1.8.0 / Next 16.3.8. The SDK was bumped on 2026-12-08 (the split packages
+  `pi-codemode` / `pi-mcp` / `pi-schema` / `pi-telemetry` came with it), so only
+  the Next minor is left to take.
+- **Side sessions** (upstream ADR 0007,
+  `upstream/docs/agents/side-sessions.md`).
+- **Web plugins** (upstream ADR 0008, `upstream/lib/web-plugins.ts`,
+  `upstream/components/WebCardFrame.tsx`, `upstream/examples/pi-*`).
+- **In-place text editing** (upstream ADR 0009,
+  `upstream/components/FileTextEditor.tsx`, `upstream/lib/file-manage.ts`,
+  `upstream/lib/text-edit*.ts`, `upstream/app/api/files/manage|upload`).
+  The largest behavioural gap in the file viewer, and the only one of the three
+  that changes an existing fork surface.
+- **Upstream's wrapper refactor** (`upstream/lib/agent-session-wrapper.ts` +
+  `upstream/lib/agent-events.ts`) against this fork's `lib/session/*` split —
+  see `docs/agents/stage-c-wrapper-split.md` for the fork's own order.
 
 ## Keeping this honest
 
 After each batch: `npm run drift` (recorded vs measured risk), `npm run drift:sdk`
 (73 / 92 / 25 ratchet; raised once for lazy imports and root files), `npm run check:ownership`, `npm run check:docs`.
+
+Before starting a batch, confirm the history has not moved again:
+
+```bash
+git fetch upstream --prune --tags
+git merge-base HEAD upstream/main        # empty ⇒ rewritten again
+git log -1 --format='%h %ad %s' upstream/main
+git tag --sort=-v:refname | head -3      # the tag the file-level diffs use
+```
+
+If that merge-base is empty, the sha tables here are historical only and the
+numbers above must be re-measured before they are quoted.

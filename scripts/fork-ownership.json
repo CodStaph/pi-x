@@ -76,6 +76,12 @@
       "reason": "Provider model discovery endpoint used by the Models panel.",
       "structuralDrift": 46,
       "disposition": "accepted"
+    },    "app/api/sessions/[id]/export/route.ts": {
+      "risk": "medium",
+      "drift": 138,
+      "reason": "The fork's string patch for pi's recursive export template was removed with the 1.8.0 upgrade: since pi 1.5.0 the SDK walks the tree iteratively, so the patch matched nothing and every export failed with 'sortChildren expected 1 match, found 0'. The route returns pi's HTML as is (upstream removed the same patch).",
+      "structuralDrift": 138,
+      "disposition": "accepted"
     },    "app/api/sessions/[id]/route.ts": {
       "risk": "medium",
       "drift": 31,
@@ -177,6 +183,18 @@
       "drift": 47,
       "reason": "Structural mirrors of the SDK objects pi-web adapts to; upstream has no equivalent layer.",
       "structuralDrift": 47,
+      "disposition": "accepted"
+    },    "lib/model-runtime.ts": {
+      "risk": "medium",
+      "drift": 40,
+      "reason": "The ModelRuntime boundary: extension-registered providers, plus createLoginOptions() — pi's LoginOptions with getDeviceId, which OAuth login needs (Sign in with ChatGPT refuses to start without it). Ported from upstream 797d94b9 into this fork's module layout.",
+      "structuralDrift": 40,
+      "disposition": "accepted"
+    },    "lib/pi-sdk-internals.ts": {
+      "risk": "medium",
+      "drift": 32,
+      "reason": "Loads the SDK's unexported MCP modules (connection, stdio transport, mcp.json editor, OAuth sign-in) by file URL so the classes pi-web constructs are the ones the SDK's instanceof checks see; upstream has no such adapter. lib/pi-sdk-internals.test.mjs pins the member contract.",
+      "structuralDrift": 32,
       "disposition": "accepted"
     },    "lib/session-reader.ts": {
       "risk": "medium",
