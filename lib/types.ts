@@ -402,6 +402,9 @@ export interface SessionInfo {
   messageCount: number;
   /** How many times the session was compacted; absent when never. */
   compactionCount?: number;
+  /** Sidebar favorite: the row renders a star marker and sorts before
+   *  non-favourites inside its project group. Absent when not favourited. */
+  favorite?: boolean;
   firstMessage: string;
   /** Branch checked out in the session's worktree (fork sidebar display). */
   worktreeBranch?: string;

@@ -42,7 +42,16 @@ export function buildSessionTree(sessions: SessionInfo[]): SessionTreeNode[] {
   const pending = [roots];
   while (pending.length > 0) {
     const nodes = pending.pop()!;
-    nodes.sort((a, b) => b.session.modified.localeCompare(a.session.modified));
+    // Favorites sort before newer non-favorites, matching the sidebar tree.
+    nodes.sort((a, b) => {
+      // favorites first, then modified desc: a favorited session floats above
+      // its project group's newer sessions. Boolean coercion, not Number():
+      // an absent favorite is undefined, and Number(undefined) is NaN, which
+      // sort() reads as "equal" and leaves the insertion order in place.
+      const favoriteDiff = (b.session.favorite ? 1 : 0) - (a.session.favorite ? 1 : 0);
+      if (favoriteDiff !== 0) return favoriteDiff;
+      return b.session.modified.localeCompare(a.session.modified);
+    });
     for (const node of nodes) pending.push(node.children);
   }
   return roots;

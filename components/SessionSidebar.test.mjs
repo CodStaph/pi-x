@@ -184,3 +184,29 @@ test("the row menu shows the compaction count only when the session was compacte
     /\{\(session\.compactionCount \?\? 0\) > 0 && \(\s*<div>\{t\("sidebar\.compactionCount", \{ count: session\.compactionCount \?\? 0 \}\)\}<\/div>/,
   );
 });
+
+test("the session action menu offers a favorite toggle that swaps its label", () => {
+  // Both the portal menu and the desktop native menu carry the item; the
+  // label flips between favorite and unfavorite with the stored marker.
+  assert.match(sessionItemSource, /t\("sidebar\.favorite"\)/);
+  assert.match(sessionItemSource, /t\("sidebar\.unfavorite"\)/);
+  assert.match(sessionItemSource, /void toggleFavorite\(\)/);
+  assert.match(sessionItemSource, /JSON\.stringify\(\{ favorite: next \}\)/);
+});
+
+test("a favorited session renders a star marker at the row's leading edge", () => {
+  assert.match(sessionItemSource, /\{session\.favorite && \(\s*<svg width="11" height="11"/);
+  assert.match(sessionItemSource, /fill="#eab308"/);
+});
+
+test("favorites sort before non-favorites inside the project tree", () => {
+  assert.match(source, /\(b\.session\.favorite \? 1 : 0\) - \(a\.session\.favorite \? 1 : 0\)/);
+});
+
+test("a favorite toggle updates the local list once the server stored it", () => {
+  // Optimistic local apply (instant star + reorder) after the PATCH succeeds;
+  // the store stays the authority for every later list refresh.
+  assert.match(source, /const handleFavoriteChange = useCallback\(\(sessionId: string, favorite: boolean\)/);
+  assert.match(sessionItemSource, /onFavoriteChange\?\.\(session\.id, next\)/);
+  assert.match(source, /onFavoriteChange=\{handleFavoriteChange\}/);
+});

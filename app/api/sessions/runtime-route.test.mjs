@@ -69,10 +69,32 @@ test("list versions expose idle session creation, rename and deletion to other w
   assert.equal(updated.sessions[0].name, "Renamed elsewhere");
   assert.equal((await list()).sessionListVersion, poll.sessionListVersion, "reads must not create a refresh loop");
 
+  const favResponse = await renameSession(new Request(url, { method: "PATCH", body: JSON.stringify({ favorite: true }) }), context);
+  assert.equal(favResponse.status, 200);
+  assert.deepEqual(await favResponse.json(), { ok: true, favorite: true });
+  const favorited = await list();
+  assert.equal(favorited.sessions[0].favorite, true);
+
+  const unfavResponse = await renameSession(new Request(url, { method: "PATCH", body: JSON.stringify({ favorite: false }) }), context);
+  assert.equal(unfavResponse.status, 200);
+  const unfavorited = await list();
+  assert.equal(unfavorited.sessions[0].favorite, undefined);
+
+  assert.equal((await renameSession(new Request(url, { method: "PATCH", body: JSON.stringify({}) }), context)).status, 400);
+  assert.equal((await renameSession(new Request(url, { method: "PATCH", body: JSON.stringify({ favorite: "yes" }) }), context)).status, 400);
+  const missingContext = { params: Promise.resolve({ id: "missing-session" }) };
+  assert.equal((await renameSession(new Request("http://localhost/api/sessions/missing-session", { method: "PATCH", body: JSON.stringify({ favorite: true }) }), missingContext)).status, 404);
+
+  // Deleting the session must clean its marker out of the store.
+  await renameSession(new Request(url, { method: "PATCH", body: JSON.stringify({ favorite: true }) }), context);
+  const { readSessionFavorites } = await jiti.import("@/lib/session-favorites");
+  assert.deepEqual([...readSessionFavorites(dir)], [sessionId]);
+
   assert.equal((await deleteSession(new Request(url, { method: "DELETE" }), context)).status, 200);
   const deleted = await list();
   assert.ok(deleted.sessionListVersion > updated.sessionListVersion);
   assert.deepEqual(deleted.sessions, []);
+  assert.deepEqual([...readSessionFavorites(dir)], []);
   assert.equal((await (await getRunningSessions()).json()).sessionListVersion, deleted.sessionListVersion);
 });
 

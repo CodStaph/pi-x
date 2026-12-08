@@ -20,6 +20,7 @@ import { readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
 // `scanSessionFileInfo` is not imported: upstream uses it in `readSessionInfo()`,
 // which came from another commit (085fba9) that this port does not include.
 import { checkSessionMembership, listSessionsIncremental, type ScannedSessionInfo } from "./session-list-scanner";
+import { readSessionFavorites } from "./session-favorites";
 
 export { getAgentDir };
 
@@ -201,6 +202,7 @@ function resolveScannedSessionRelation(
 function mapScannedSession(
   scanned: ScannedSessionInfo,
   pathToId: Map<string, string>,
+  favorites: Set<string>,
 ): SessionInfo {
   cacheSessionPath(scanned.id, scanned.path);
   const { originSessionId, subagent } = resolveScannedSessionRelation(scanned, pathToId);
@@ -214,6 +216,7 @@ function mapScannedSession(
     modified: scanned.modified.toISOString(),
     messageCount: scanned.messageCount,
     ...(scanned.compactionCount ? { compactionCount: scanned.compactionCount } : {}),
+    ...(favorites.has(scanned.id) ? { favorite: true } : {}),
     // A pending row has no first message yet; the placeholder would read as a
     // real "(no messages)" session until the details arrive.
     firstMessage: detailsPending && !scanned.firstMessage
@@ -233,7 +236,9 @@ function mapScannedSession(
 async function buildSessionList(scanned: ScannedSessionInfo[]): Promise<SessionInfo[]> {
   const pathToId = new Map<string, string>();
   for (const session of scanned) pathToId.set(sessionPathKey(session.path), session.id);
-  return attachSessionProjectInfo(scanned.map((session) => mapScannedSession(session, pathToId)));
+  // One read per scan: the marker rides along on every row it names.
+  const favorites = readSessionFavorites();
+  return attachSessionProjectInfo(scanned.map((session) => mapScannedSession(session, pathToId, favorites)));
 }
 
 async function loadAllSessions(): Promise<SessionInfo[]> {

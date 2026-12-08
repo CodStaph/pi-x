@@ -163,9 +163,17 @@ function buildSessionTree(sessions: SessionInfo[]): SessionTreeNode[] {
     }
   }
 
-  // Sort each level by modified desc
+  // Sort each level by favorite first, then modified desc: a favorited
+  // session floats above its project group's newer sessions, and the star
+  // marker it carries is the visible explanation for the reorder.
   const sort = (nodes: SessionTreeNode[]) => {
-    nodes.sort((a, b) => b.session.modified.localeCompare(a.session.modified));
+    nodes.sort((a, b) => {
+      // Boolean coercion, not Number(): an absent favorite is undefined and
+      // Number(undefined) is NaN, which sort() reads as "equal".
+      const favoriteDiff = (b.session.favorite ? 1 : 0) - (a.session.favorite ? 1 : 0);
+      if (favoriteDiff !== 0) return favoriteDiff;
+      return b.session.modified.localeCompare(a.session.modified);
+    });
     nodes.forEach((n) => sort(n.children));
   };
   sort(roots);
@@ -379,6 +387,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
     } finally {
       if (loadId === sessionLoadIdRef.current) setLoading(false);
     }
+  }, []);
+
+  // A favorite toggle is written server-side first (the PATCH), then applied
+  // to the local list so the star and the reorder appear instantly; every
+  // later list refresh re-attaches the flag from the store.
+  const handleFavoriteChange = useCallback((sessionId: string, favorite: boolean) => {
+    setAllSessions((prev) => prev.some((session) => session.id === sessionId)
+      ? prev.map((session) => (session.id === sessionId ? { ...session, favorite } : session))
+      : prev);
   }, []);
 
   const initialLoadDone = useRef(false);
@@ -1274,6 +1291,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onNewSessio
                   onSessionDeleted?.(id);
                   loadSessions();
                 }}
+                onFavoriteChange={handleFavoriteChange}
               />
               );
             })}
@@ -2104,6 +2122,7 @@ function SessionFamilyItem({
   onSelectSession,
   onRenamed,
   onSessionDeleted,
+  onFavoriteChange,
   familySessions,
 }: {
   node: SessionTreeNode;
@@ -2115,6 +2134,7 @@ function SessionFamilyItem({
   onSelectSession: (s: SessionInfo) => void;
   onRenamed?: () => void;
   onSessionDeleted?: (id: string) => void;
+  onFavoriteChange?: (sessionId: string, favorite: boolean) => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const hasChildren = node.children.length > 0;
@@ -2140,6 +2160,7 @@ function SessionFamilyItem({
           onClick={() => onSelectSession(node.session)}
           onRenamed={onRenamed}
           onDeleted={(id) => onSessionDeleted?.(id)}
+          onFavoriteChange={onFavoriteChange}
           hasChildren={hasChildren}
           collapsed={collapsed}
           onToggleCollapse={() => setCollapsed((v) => !v)}
@@ -2282,6 +2303,7 @@ function SessionItem({
   onClick,
   onRenamed,
   onDeleted,
+  onFavoriteChange,
   hasChildren = false,
   collapsed = false,
   onToggleCollapse,
@@ -2294,6 +2316,7 @@ function SessionItem({
   onClick: () => void;
   onRenamed?: () => void;
   onDeleted?: (id: string) => void;
+  onFavoriteChange?: (sessionId: string, favorite: boolean) => void;
   hasChildren?: boolean;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
@@ -2388,6 +2411,24 @@ function SessionItem({
     }
   }, [session.id, session.transient, onDeleted, reportActionError, t]);
 
+  const toggleFavorite = useCallback(async () => {
+    const next = !session.favorite;
+    try {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(session.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ favorite: next }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({})) as { error?: string };
+        throw new Error(d.error ?? `HTTP ${res.status}`);
+      }
+      onFavoriteChange?.(session.id, next);
+    } catch (e) {
+      reportActionError(t("sidebar.favoriteFailed", { error: e instanceof Error ? e.message : String(e) }));
+    }
+  }, [session.favorite, session.id, onFavoriteChange, reportActionError, t]);
+
   // "…" menu: fixed-position portal so the sidebar's overflow/backdrop-filter can't clip it
   const MENU_WIDTH = 190;
   const beginSessionMenuRequest = useMenuRequest(session.id);
@@ -2396,18 +2437,19 @@ function SessionItem({
     e.stopPropagation();
     if (menuOpen) { setMenuOpen(false); return; }
     const rect = e.currentTarget.getBoundingClientRect();
-    const estHeight = 124;
+    const estHeight = 154;
     const left = Math.max(8, Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8));
     let top = rect.bottom + 4;
     if (top + estHeight > window.innerHeight - 8) top = rect.top - estHeight - 4;
     if (canUseNativeMenu() && await showNativeMenu([
+      { label: session.favorite ? t("sidebar.unfavorite") : t("sidebar.favorite"), onSelect: () => { if (isCurrent()) void toggleFavorite(); } },
       { label: t("sidebar.rename"), disabled: !!session.transient, onSelect: () => { if (isCurrent()) startRename(); } },
       { label: t("sidebar.delete"), disabled: !!session.transient, onSelect: () => { if (isCurrent()) setConfirmDelete(true); } },
     ], { x: left, y: top })) return;
     if (!isCurrent()) return;
     setMenuPos({ top, left });
     setMenuOpen(true);
-  }, [menuOpen, session.transient, startRename, t, beginSessionMenuRequest]);
+  }, [menuOpen, session.favorite, session.transient, startRename, t, toggleFavorite, beginSessionMenuRequest]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -2450,6 +2492,7 @@ function SessionItem({
       const { clientX: x, clientY: y } = event.detail;
       setMenuOpen(false);
       void showNativeMenu([
+        { label: session.favorite ? t("sidebar.unfavorite") : t("sidebar.favorite"), onSelect: () => { if (active && isCurrent()) void toggleFavorite(); } },
         { label: t("sidebar.rename"), disabled: !!session.transient, onSelect: () => { if (active && isCurrent()) startRename(); } },
         { label: t("sidebar.delete"), disabled: !!session.transient, onSelect: () => { if (active && isCurrent()) setConfirmDelete(true); } },
       ], { x, y }).then((shown) => {
@@ -2461,7 +2504,7 @@ function SessionItem({
     };
     window.addEventListener(SESSION_ROW_CONTEXT_MENU_EVENT, handle);
     return () => { active = false; window.removeEventListener(SESSION_ROW_CONTEXT_MENU_EVENT, handle); };
-  }, [confirmDelete, renaming, session.id, session.transient, startRename, t, beginSessionMenuRequest]);
+  }, [confirmDelete, renaming, session.favorite, session.id, session.transient, startRename, toggleFavorite, t, beginSessionMenuRequest]);
 
   const handleContextMenu = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const handled = dispatchSessionRowContextMenu({
@@ -2580,6 +2623,13 @@ function SessionItem({
       ) : (
         /* ── Normal view: single line — leading icon + title + "…" menu ── */
         <>
+          {/* Favorite marker: a gold star at the row's leading edge, kept
+              even while the running/unread indicator takes the icon slot. */}
+          {session.favorite && (
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="#eab308" aria-hidden="true" style={{ flexShrink: 0 }}>
+              <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
+            </svg>
+          )}
           {/* Leading icon: running / unread, falling back to the standard
               chat-bubble glyph for every session. Subagent child rows carry
               the robot glyph instead of the chat bubble. */}
@@ -2702,6 +2752,28 @@ function SessionItem({
                 display: "flex", flexDirection: "column", gap: 1,
               }}
             >
+              <button
+                role="menuitem"
+                onClick={() => { setMenuOpen(false); void toggleFavorite(); }}
+                style={{
+                  display: "flex", alignItems: "center", gap: 8,
+                  width: "100%", height: 30, padding: "0 8px",
+                  background: "transparent", border: 0, borderRadius: 7,
+                  color: "var(--text)", cursor: "pointer",
+                  fontSize: 13, textAlign: "left",
+                }}
+              >
+                {session.favorite ? (
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style={{ flexShrink: 0 }} aria-hidden="true">
+                    <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
+                  </svg>
+                ) : (
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" style={{ flexShrink: 0 }} aria-hidden="true">
+                    <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
+                  </svg>
+                )}
+                {session.favorite ? t("sidebar.unfavorite") : t("sidebar.favorite")}
+              </button>
               <button
                 role="menuitem"
                 onClick={() => { setMenuOpen(false); startRename(); }}
