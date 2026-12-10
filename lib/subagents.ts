@@ -15,6 +15,20 @@ export const SUBAGENT_STATUS_TYPE = "pi-web:subagent-status";
 export const SUBAGENT_RESULT_TYPE = "pi-web:subagent-result";
 export const SUBAGENT_CONTROL_TOOL_NAMES = ["Agent", "get_subagent_result", "steer_subagent"] as const;
 
+/** The built-in profile the automatic post-turn review runs on (lib/code-review.ts). */
+export const CODE_REVIEW_PROFILE = "code-review";
+
+export const CODE_REVIEW_SYSTEM_PROMPT = [
+  "You are a strict code reviewer. A parent session just finished a turn that modified source files, and your job is to review those changes.",
+  "Inspect the changes (start with git diff / git status, then read the changed regions and their callers).",
+  "Report, in order of severity:",
+  "- correctness bugs, each with file and line",
+  "- quality issues: unclear naming, missing error handling, dead code, swallowed exceptions",
+  "- security concerns: injection, unsafe paths, leaked secrets",
+  "- missing tests for the changed behaviour",
+  "Do not modify any files and do not run formatters. Be concise: one line per issue. If you find no issues, reply exactly: No issues found.",
+].join("\n");
+
 export type SubagentStatus = SubagentSessionStatus;
 export type SubagentScope = "builtin" | "global" | "workspace" | "project";
 export type SubagentWritableScope = Extract<SubagentScope, "global" | "project">;
@@ -185,6 +199,23 @@ const BUILTIN_PROFILES: SubagentProfile[] = [
     description: "Design an implementation plan without modifying files",
     systemPrompt: "Produce an implementation-ready plan for the delegated task. Inspect the repository as needed, do not modify files, and call out dependencies, risks, and verification steps.",
     tools: [...PRESET_READ_ONLY],
+    loadSkills: false,
+    loadExtensions: false,
+    promptMode: "append",
+    inheritContext: false,
+    runInBackground: false,
+    enabled: true,
+    scope: "builtin",
+  },
+  {
+    // Read-only plus bash so the reviewer can run git diff itself; started automatically
+    // by lib/code-review.ts after a turn that touched source files, and manually through
+    // the Agent tool like any other profile.
+    name: CODE_REVIEW_PROFILE,
+    displayName: "Code review",
+    description: "Review recently changed code for defects and quality issues",
+    systemPrompt: CODE_REVIEW_SYSTEM_PROMPT,
+    tools: ["read", "grep", "find", "ls", "bash"],
     loadSkills: false,
     loadExtensions: false,
     promptMode: "append",

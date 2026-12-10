@@ -176,6 +176,9 @@ export function AgentsConfig({
   const [error, setError] = useState<string | null>(null);
   const [builtInEnabled, setBuiltInEnabled] = useState(false);
   const [maxConcurrent, setMaxConcurrent] = useState(10);
+  const [codeReviewEnabled, setCodeReviewEnabled] = useState(false);
+  const [codeReviewModel, setCodeReviewModel] = useState("");
+  const [codeReviewMaxRounds, setCodeReviewMaxRounds] = useState(2);
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -191,6 +194,13 @@ export function AgentsConfig({
     modelId: model.id,
     name: model.name,
   })), [modelOptions]);
+  const codeReviewSelectedModel = useMemo(() => {
+    if (!codeReviewModel) return null;
+    const separator = codeReviewModel.indexOf("/");
+    return separator < 0
+      ? { provider: "", modelId: codeReviewModel }
+      : { provider: codeReviewModel.slice(0, separator), modelId: codeReviewModel.slice(separator + 1) };
+  }, [codeReviewModel]);
 
   const loadProfiles = useCallback(async (preferredKey?: string) => {
     setLoading(true);
@@ -240,6 +250,11 @@ export function AgentsConfig({
         }
         setBuiltInEnabled(data.enabled);
         if (typeof data.maxConcurrent === "number") setMaxConcurrent(data.maxConcurrent);
+        if (data.codeReview && typeof data.codeReview.enabled === "boolean") {
+          setCodeReviewEnabled(data.codeReview.enabled);
+          setCodeReviewModel(typeof data.codeReview.model === "string" ? data.codeReview.model : "");
+          if (typeof data.codeReview.maxRounds === "number") setCodeReviewMaxRounds(data.codeReview.maxRounds);
+        }
       } catch (cause) {
         if (controller.signal.aborted) return;
         setSettingsError(cause instanceof Error ? cause.message : String(cause));
@@ -450,6 +465,26 @@ export function AgentsConfig({
     }
   };
 
+  const updateCodeReview = async (changes: { enabled?: boolean; model?: string; maxRounds?: number }) => {
+    setSettingsError(null);
+    try {
+      const response = await fetch("/api/subagents/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ codeReview: changes }),
+      });
+      const data = await response.json() as Partial<SubagentSettingsResponse> & { error?: string };
+      if (!response.ok || data.error || !data.codeReview || typeof data.codeReview.enabled !== "boolean") {
+        throw new Error(data.error ?? `HTTP ${response.status}`);
+      }
+      setCodeReviewEnabled(data.codeReview.enabled);
+      setCodeReviewModel(typeof data.codeReview.model === "string" ? data.codeReview.model : "");
+      if (typeof data.codeReview.maxRounds === "number") setCodeReviewMaxRounds(data.codeReview.maxRounds);
+    } catch (cause) {
+      setSettingsError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
   const reloadSession = async () => {
     if (!sessionId) return;
     setReloading(true);
@@ -498,6 +533,45 @@ export function AgentsConfig({
             loading={settingsSaving}
             label={t("agents.builtInTitle")}
             onChange={(enabled) => void toggleBuiltInSubagents(enabled)}
+          />
+        </div>
+      </div>
+      <div className="agents-feature-setting">
+        <div className="agents-feature-copy">
+          <strong>{t("agents.codeReviewTitle")}</strong>
+          <span>{t("agents.codeReviewDescription")}</span>
+        </div>
+        <div className="agents-feature-actions">
+          <label className="agents-concurrency-control" title={t("agents.codeReviewMaxRoundsDescription")}>
+            <span>{t("agents.codeReviewMaxRounds")}</span>
+            <input
+              aria-label={t("agents.codeReviewMaxRounds")}
+              type="number"
+              min={1}
+              max={5}
+              value={codeReviewMaxRounds}
+              disabled={settingsLoading || settingsSaving || !codeReviewEnabled}
+              onChange={(event) => setCodeReviewMaxRounds(Number(event.target.value))}
+              onBlur={() => void updateCodeReview({ maxRounds: codeReviewMaxRounds })}
+            />
+          </label>
+          <ModelSelector
+            options={modelSelectorOptions}
+            value={codeReviewSelectedModel}
+            onChange={(provider, modelId) => void updateCodeReview({ model: `${provider}/${modelId}` })}
+            onClear={() => void updateCodeReview({ model: "" })}
+            emptyLabel={t("agents.inherit")}
+            disabled={settingsLoading || settingsSaving || !codeReviewEnabled || (modelOptions.length === 0 && !codeReviewModel)}
+            ariaLabel={t("agents.codeReviewModel")}
+            variant="field"
+            placement="auto"
+          />
+          <ConfigSwitch
+            checked={codeReviewEnabled}
+            disabled={settingsLoading || settingsSaving}
+            loading={settingsSaving}
+            label={t("agents.codeReviewTitle")}
+            onChange={(enabled) => void updateCodeReview({ enabled })}
           />
         </div>
       </div>

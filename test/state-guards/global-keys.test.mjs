@@ -135,6 +135,7 @@ const STRING_KEYS = {
   __piSubagentRuns: "subagent-runtime",
   __piSubagentQueue: "subagent-runtime",
   __piSubagentConsumedResults: "subagent-runtime",
+  __piCodeReviewRounds: "code-review",
   // lib/terminal-manager.ts
   __piWebTerminals: "terminal-manager",
   // lib/web-push.ts
