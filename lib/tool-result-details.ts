@@ -12,7 +12,7 @@
 // - `preview` / `result`       apply_patch rendering + lib/turn-written-files.ts
 // - `kind === "pi-web-subagent"` details are kept whole (MessageView subagent card)
 
-const KEPT_DETAIL_KEYS = ["patch", "diff", "preview", "result"] as const;
+const KEPT_DETAIL_KEYS = ["patch", "diff", "preview", "result", "approval"] as const;
 
 const SUBAGENT_DETAILS_KIND = "pi-web-subagent";
 

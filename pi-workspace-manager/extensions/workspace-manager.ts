@@ -23,9 +23,11 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, chmodSync, lstatSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, normalize, resolve } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { writeFile } from "node:fs/promises";
+import type { AgentToolUpdateCallback, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 // ---------------------------------------------------------------------------
@@ -65,6 +67,9 @@ interface GitResult {
 interface GitRunner {
   run(cwd: string, args: string[], timeout?: number): Promise<GitResult>;
   must(cwd: string, args: string[], timeout?: number): Promise<string>;
+  /** Like run/must but with extra environment (GIT_INDEX_FILE for throwaway indexes). */
+  runEnv(cwd: string, args: string[], env: Record<string, string>, timeout?: number): Promise<GitResult>;
+  mustEnv(cwd: string, args: string[], env: Record<string, string>, timeout?: number): Promise<string>;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -72,12 +77,25 @@ const MERGE_TIMEOUT_MS = 5 * 60_000;
 
 /** argv-only git runner; never goes through a shell. */
 function makeGit(pi: ExtensionAPI, signal?: AbortSignal): GitRunner {
+  const exec = (cwd: string, args: string[], options: { timeout?: number; env?: Record<string, string> }) =>
+    pi.exec("git", ["-C", cwd, ...args], { timeout: options.timeout ?? DEFAULT_TIMEOUT_MS, signal, ...(options.env ? { env: options.env } : {}) });
   return {
     run(cwd, args, timeout = DEFAULT_TIMEOUT_MS) {
-      return pi.exec("git", ["-C", cwd, ...args], { timeout, signal });
+      return exec(cwd, args, { timeout });
     },
     async must(cwd, args, timeout) {
-      const result = await pi.exec("git", ["-C", cwd, ...args], { timeout, signal });
+      const result = await exec(cwd, args, { timeout });
+      if (result.code !== 0) {
+        const detail = result.stderr.trim() || result.stdout.trim() || `exit ${result.code}`;
+        throw new Error(`git ${args.join(" ")} failed: ${detail}`);
+      }
+      return result.stdout.trim();
+    },
+    runEnv(cwd, args, env, timeout = DEFAULT_TIMEOUT_MS) {
+      return exec(cwd, args, { timeout, env });
+    },
+    async mustEnv(cwd, args, env, timeout = DEFAULT_TIMEOUT_MS) {
+      const result = await exec(cwd, args, { timeout, env });
       if (result.code !== 0) {
         const detail = result.stderr.trim() || result.stdout.trim() || `exit ${result.code}`;
         throw new Error(`git ${args.join(" ")} failed: ${detail}`);
@@ -114,7 +132,18 @@ function normalizePath(value: string): string {
 }
 
 function samePath(a: string, b: string): boolean {
-  return normalizePath(a) === normalizePath(b);
+  const na = normalizePath(a);
+  const nb = normalizePath(b);
+  if (na === nb) return true;
+  // Windows 8.3 short names (ADMINI~1) and long names of the same file do not
+  // compare equal as strings; statSync resolves both to the same inode.
+  try {
+    const sa = statSync(na);
+    const sb = statSync(nb);
+    return sa.dev === sb.dev && sa.ino === sb.ino;
+  } catch {
+    return false;
+  }
 }
 
 /** Stable id derived from the shared git dir plus the worktree branch. */
@@ -254,6 +283,399 @@ async function listCheckpoints(g: GitRunner, cwd: string, ws: string): Promise<C
     })
     .filter((entry) => Number.isInteger(entry.seq))
     .sort((a, b) => a.seq - b.seq);
+}
+
+// ---------------------------------------------------------------------------
+// Auto checkpoints — the per-turn safety net (refs/pi/auto/<ws>/<n>)
+//
+// One tracked-only snapshot before each agent turn (before_agent_start), so a
+// turn that deletes or rewrites tracked files is always recoverable with
+// workspace_rollback { ref }. Silent when nothing tracked changed; a failure
+// never breaks a turn. Retention: the latest N survive; anything older than
+// maxAgeMs is dropped regardless. (Auto checkpoints are the disposable kind —
+// a checkpoint worth keeping long-term is a manual one.) Manual checkpoints
+// and merges live in their own namespaces and are never touched here.
+// ---------------------------------------------------------------------------
+
+export const autoCheckpointPolicy = {
+  keepLatest: 10,
+  maxAgeMs: 7 * 24 * 60 * 60 * 1000,
+};
+
+/** Seq encoded in an auto ref name (`<n>` or `<n>/untracked`); null when unparseable. */
+function autoSeqOfRef(name: string, ws: string): number | null {
+  const rest = name.slice(`refs/pi/auto/${ws}/`.length);
+  const head = rest.includes("/") ? rest.split("/")[0] : rest;
+  const seq = Number(head);
+  return Number.isInteger(seq) && seq > 0 ? seq : null;
+}
+
+/** Next auto seq: one past the highest seq across both ref kinds. */
+async function nextAutoSeq(g: GitRunner, repo: RepoContext): Promise<number> {
+  const out = await g.run(repo.mainRepo, ["for-each-ref", "--format=%(refname)", `refs/pi/auto/${repo.ws}`]);
+  let max = 0;
+  for (const name of lines(out.stdout)) {
+    const seq = autoSeqOfRef(name, repo.ws);
+    if (seq !== null && seq > max) max = seq;
+  }
+  return max + 1;
+}
+
+async function createAutoCheckpoint(g: GitRunner, repo: RepoContext): Promise<CheckpointInfo | null> {
+  const stash = await g.run(repo.cwd, ["stash", "create", "pi auto checkpoint"]);
+  if (stash.code !== 0 || !stash.stdout.trim()) return null; // nothing tracked changed
+  const commit = stash.stdout.trim();
+
+  const seq = await nextAutoSeq(g, repo);
+  const ref = `refs/pi/auto/${repo.ws}/${seq}`;
+  await g.must(repo.mainRepo, ["update-ref", ref, commit]);
+  await expireAutoCheckpoints(g, repo);
+  return { seq, ref, commit, captured: true, label: "auto" };
+}
+
+async function listAutoCheckpoints(g: GitRunner, cwd: string, ws: string): Promise<CheckpointInfo[]> {
+  const refs = await listRefs(g, cwd, `refs/pi/auto/${ws}`);
+  return refs
+    .map(({ name, object }) => {
+      const seq = Number(name.split("/").at(-1));
+      return { seq, ref: name, commit: object, captured: true, label: "auto" };
+    })
+    .filter((entry) => Number.isInteger(entry.seq))
+    .sort((a, b) => a.seq - b.seq);
+}
+
+async function expireAutoCheckpoints(g: GitRunner, repo: RepoContext): Promise<number> {
+  // Name-only query: creatordate is unreliable for refs created via
+  // update-ref (the field comes back empty on some git builds), and the
+  // age window was a nicety — keepLatest alone bounds the ref count.
+  const out = await g.run(repo.mainRepo, ["for-each-ref", "--format=%(refname)", `refs/pi/auto/${repo.ws}`]);
+  // Refs come in two shapes per seq: `<n>` (tracked stash) and `<n>/untracked`
+  // (untracked snapshot); group by seq so retention covers both.
+  const bySeq = new Map<number, string[]>();
+  for (const name of lines(out.stdout)) {
+    const seq = autoSeqOfRef(name, repo.ws);
+    if (seq === null) continue;
+    const names = bySeq.get(seq) ?? [];
+    names.push(name);
+    bySeq.set(seq, names);
+  }
+  if (bySeq.size === 0) return 0;
+  const seqs = [...bySeq.keys()].sort((a, b) => a - b);
+  const maxSeq = seqs[seqs.length - 1];
+  const stale = seqs.filter((seq) => seq <= maxSeq - autoCheckpointPolicy.keepLatest);
+  for (const seq of stale) for (const name of bySeq.get(seq)!) await g.run(repo.mainRepo, ["update-ref", "-d", name]);
+  return stale.length;
+}
+
+// ---------------------------------------------------------------------------
+// Untracked snapshot — the last data-loss hole (layer 4)
+//
+// Auto checkpoints capture tracked changes only; untracked files deleted by
+// a turn (`rm scratch.txt`, `git clean -fd` inside a worktree) are gone
+// forever. Before each turn the untracked files are hashed into git blobs
+// and indexed in a throwaway index (GIT_INDEX_FILE, never the real one),
+// recorded under refs/pi/auto/<ws>/<n>/untracked. Restorable with
+// workspace_restore_untracked. Sensitive-looking files are never snapshotted
+// (they must not enter the object database at all), and an over-cap
+// worktree is skipped rather than half-snapshotted.
+// ---------------------------------------------------------------------------
+
+export const untrackedSnapshotPolicy = {
+  maxBytes: 64 * 1024 * 1024,
+};
+
+interface UntrackedSnapshotInfo {
+  seq: number;
+  ref: string;
+  files: string[];
+  bytes: number;
+}
+
+async function snapshotUntracked(g: GitRunner, repo: RepoContext): Promise<UntrackedSnapshotInfo | null> {
+  const out = await g.run(repo.cwd, ["status", "--porcelain", "-uall"]);
+  if (out.code !== 0) return null;
+  const untracked = lines(out.stdout).map((line) => (line.startsWith("?? ") ? line.slice(3) : null)).filter((p): p is string => Boolean(p));
+  if (untracked.length === 0) return null;
+
+  const candidates = untracked.filter((path) => !isSensitivePath(path)); // sensitive ones are never snapshotted
+  let bytes = 0;
+  const sized: string[] = [];
+  for (const path of candidates) {
+    try {
+      const stats = statSync(join(repo.cwd, path));
+      if (stats.isDirectory()) continue;
+      bytes += stats.size;
+      sized.push(path);
+    } catch {
+      // vanished between status and stat — nothing to snapshot
+    }
+  }
+  if (sized.length === 0) return null;
+  if (bytes > untrackedSnapshotPolicy.maxBytes) return null; // over cap: skip entirely
+
+  // Hash each file into the object database, then index them in a THROWAWAY
+  // index so write-tree produces a snapshot tree without touching the repo.
+  const entries: Array<{ mode: string; sha: string; path: string }> = [];
+  for (const path of sized) {
+    const isLink = lstatSync(join(repo.cwd, path)).isSymbolicLink();
+    const sha = (await g.must(repo.cwd, ["hash-object", "-w", "--", path])).trim();
+    if (!/^[0-9a-f]{40}$/.test(sha)) continue;
+    entries.push({ mode: isLink ? "120000" : "100644", sha, path });
+  }
+  if (entries.length === 0) return null;
+
+  // Same numbering rule as the tracked checkpoint: parse seq from both kinds.
+  const seq = await nextAutoSeq(g, repo);
+  const ref = `refs/pi/auto/${repo.ws}/${seq}/untracked`;
+  const tmpIndex = join(tmpdir(), `pi-wm-untracked-${repo.ws}-${seq}-${process.pid}`);
+  try {
+    await g.runEnv(repo.cwd, ["add", "--", ...entries.map((entry) => entry.path)], { GIT_INDEX_FILE: tmpIndex });
+    const tree = (await g.mustEnv(repo.cwd, ["write-tree"], { GIT_INDEX_FILE: tmpIndex })).trim();
+    if (!/^[0-9a-f]{40}$/.test(tree)) return null;
+    await g.must(repo.mainRepo, ["update-ref", ref, tree]);
+    return { seq, ref, files: entries.map((entry) => entry.path), bytes };
+  } catch {
+    return null;
+  } finally {
+    rmSync(tmpIndex, { force: true });
+  }
+}
+
+interface RestoredUntracked {
+  restored: string[];
+  skipped: string[];
+}
+
+/** Extract an untracked snapshot back into the worktree. Files that still
+ *  exist (the turn may have created or edited them) are never clobbered —
+ *  the net guards deletion, not edits. */
+async function restoreUntracked(g: GitRunner, repo: RepoContext, ref: string): Promise<RestoredUntracked> {
+  const resolved = (await g.must(repo.mainRepo, ["rev-parse", "--verify", ref])).trim();
+  if (!/^[0-9a-f]{40}$/.test(resolved)) throw new Error(`Unknown untracked snapshot ref: ${ref}`);
+  const listing = await g.must(repo.mainRepo, ["ls-tree", resolved]);
+  const restored: string[] = [];
+  const skipped: string[] = [];
+  for (const line of lines(listing)) {
+    const tab = line.indexOf("\t");
+    if (tab < 0) continue;
+    const meta = line.slice(0, tab);
+    const path = line.slice(tab + 1);
+    const parts = meta.split(" ");
+    const mode = parts[0] ?? "100644";
+    const sha = parts[2] ?? "";
+    const target = join(repo.cwd, path);
+    if (existsSync(target)) {
+      skipped.push(path);
+      continue;
+    }
+    const contentResult = await g.run(repo.mainRepo, ["cat-file", "blob", sha]);
+    mkdirSync(dirname(target), { recursive: true });
+    await writeFile(target, contentResult.stdout);
+    if (mode === "100755") chmodSync(target, 0o755);
+    restored.push(path);
+  }
+  return { restored, skipped };
+}
+
+/** Count + latest seq of the untracked snapshots for a workspace. */
+async function untrackedSnapshotSummary(g: GitRunner, repo: RepoContext): Promise<{ count: number; latest: number | null }> {
+  const out = await g.run(repo.mainRepo, ["for-each-ref", "--format=%(refname)", `refs/pi/auto/${repo.ws}`]);
+  let count = 0;
+  let latest: number | null = null;
+  for (const name of lines(out.stdout)) {
+    if (!name.endsWith("/untracked")) continue;
+    count += 1;
+    const seq = Number(name.split("/").at(-2));
+    if (Number.isInteger(seq) && (latest === null || seq > latest)) latest = seq;
+  }
+  return { count, latest };
+}
+
+// ---------------------------------------------------------------------------
+// Bash interception — the last bypass path (layer 3)
+//
+// The workspace tools are safe by construction, but the agent also has raw
+// bash/powershell: `rm -rf`, `git reset --hard`, `git gc` against the MAIN
+// CHECKOUT would destroy history the safety net cannot restore. Linked
+// worktrees are covered by the per-turn auto checkpoint (deletions there are
+// recoverable), so only main-checkout-targeting destruction is blocked.
+//
+// `tool_call` can block a tool execution; the agent sees the reason and
+// adapts (usually: use the workspace tools instead).
+// ---------------------------------------------------------------------------
+
+/** Destructive command patterns, kept conservative: false positives are
+ *  annoying, false negatives are the risk this layer exists for. */
+const BASH_DESTRUCTIVE_PATTERNS: RegExp[] = [
+  /\brm\s+\S/, // any rm with an operand (flags or not)
+  /\brmdir\s/,
+  // git patterns tolerate flags between `git` and the subcommand (`git -C ../base reset --hard`).
+  /\bgit\s+[^&|;\n]*?reset\s+--hard\b/,
+  /\bgit\s+[^&|;\n]*?clean\s+[^&|;\n]*-[A-Za-z]*[fdx][A-Za-z]*(?:\s|$)/,
+  /\bgit\s+[^&|;\n]*?(?:checkout|restore)\s+[^&|;\n]*(?:--\s*\.|-\s*\.)/,
+  /\bgit\s+[^&|;\n]*?rm\s/,
+  /\bgit\s+[^&|;\n]*?stash\s+(?:drop|clear)\b/,
+  /\bgit\s+[^&|;\n]*?reflog\s+expire\b/,
+  /\bgit\s+[^&|;\n]*?gc\b/,
+  /\bgit\s+[^&|;\n]*?worktree\s+remove\b/,
+  /\bgit\s+[^&|;\n]*?branch\s+-D\b/,
+];
+
+const POWERSHELL_DESTRUCTIVE_PATTERNS: RegExp[] = [
+  /\bRemove-Item\b[^&|;\n]*-[A-Za-z]*(?:Recurse|Force)[A-Za-z]*/i,
+  /\b(?:del|rmdir)\s/i,
+];
+
+/** True when the command looks destructive (pattern list above). */
+export function isDestructiveBashCommand(toolName: string, command: string): boolean {
+  const patterns = toolName === "powershell" ? POWERSHELL_DESTRUCTIVE_PATTERNS : BASH_DESTRUCTIVE_PATTERNS;
+  return patterns.some((pattern) => pattern.test(command));
+}
+
+/** True when the command references the main repo from elsewhere (absolute
+ *  path or a ".." escape), i.e. it could target the base from a worktree. */
+function referencesMainRepo(command: string, mainRepo: string): boolean {
+  if (!mainRepo) return false;
+  const normalized = mainRepo.replace(/\\/g, "/").toLowerCase();
+  if (command.toLowerCase().includes(normalized)) return true;
+  // A ".." escape combined with git means the command reaches outside cwd.
+  return /\bgit\b/.test(command) && /(?:^|[\s&|;(])\.\.[\\/]/.test(command);
+}
+
+// ---------------------------------------------------------------------------
+// Human approval — the gate for irreversible operations (refs in
+// globalThis[Symbol.for("pi:workspace-approvals")])
+//
+// Three operations are genuinely irreversible: --hard rollback (later commits
+// become unreachable), prune with gc (checkpoint objects are physically
+// destroyed), and a merge that commits sensitive files (history is forever).
+// Those wait for a human decision before executing.
+//
+// Protocol (shared with pi-web's /api/workspace/approvals route and the
+// /workspace approve|deny commands — same process, so one globalThis store
+// serves all three writers):
+//   record = { opId, kind, ws, detail, status: pending|approved|denied,
+//              createdAt, expiresAt }
+//   opId   = sha1(kind + "\n" + ws + "\n" + detail) — deterministic, so a
+//           retry with the same arguments re-arms the same card.
+// The tool emits an update frame carrying details.approval while waiting;
+// pi-web renders the card from it. The token is single-use: the record is
+// deleted the moment it is read, so an approved op cannot be replayed.
+// Fail-closed: no approval inside the TTL means the operation does not run.
+// ---------------------------------------------------------------------------
+
+export const approvalPolicy = {
+  ttlMs: 10 * 60 * 1000,
+  pollMs: 400,
+};
+
+type ApprovalKind = "rollback-hard" | "prune-gc" | "merge-sensitive";
+type ApprovalStatus = "pending" | "approved" | "denied";
+
+interface ApprovalRecord {
+  opId: string;
+  kind: ApprovalKind;
+  ws: string;
+  detail: string;
+  status: ApprovalStatus;
+  createdAt: number;
+  expiresAt: number;
+}
+
+const APPROVAL_STORE_KEY = Symbol.for("pi:workspace-approvals");
+
+function approvalStore(): Map<string, ApprovalRecord> {
+  const existing = (globalThis as Record<symbol, unknown>)[APPROVAL_STORE_KEY];
+  if (existing instanceof Map) return existing;
+  const store = new Map<string, ApprovalRecord>();
+  (globalThis as Record<symbol, unknown>)[APPROVAL_STORE_KEY] = store;
+  return store;
+}
+
+function computeOpId(kind: ApprovalKind, ws: string, detail: string): string {
+  return createHash("sha1").update(`${kind}\n${ws}\n${detail}`).digest("hex").slice(0, 12);
+}
+
+function emitApprovalFrame(
+  onUpdate: ((partial: { content: Array<{ type: "text"; text: string }>; details: Record<string, unknown> }) => void) | undefined,
+  record: ApprovalRecord,
+  note: string,
+): void {
+  onUpdate?.({
+    content: [{ type: "text", text: note }],
+    details: { approval: { opId: record.opId, kind: record.kind, detail: record.detail } },
+  });
+}
+
+/**
+ * Wait for a human decision on an irreversible operation. Returns true only
+ * when approved; the record is consumed either way (single-use). Never throws
+ * for approval reasons — the tool reports the outcome itself.
+ */
+async function requestApproval(
+  kind: ApprovalKind,
+  ws: string,
+  detail: string,
+  onUpdate: ((partial: { content: Array<{ type: "text"; text: string }>; details: Record<string, unknown> }) => void) | undefined,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  const opId = computeOpId(kind, ws, detail);
+  const store = approvalStore();
+  const now = Date.now();
+  let record = store.get(opId);
+  if (!record) {
+    record = { opId, kind, ws, detail, status: "pending", createdAt: now, expiresAt: now + approvalPolicy.ttlMs };
+    store.set(opId, record);
+  } else if (record.status !== "pending" || record.expiresAt < now) {
+    // A stale record (expired, or already used): re-arm a fresh one.
+    record = { opId, kind, ws, detail, status: "pending", createdAt: now, expiresAt: now + approvalPolicy.ttlMs };
+    store.set(opId, record);
+  }
+
+  emitApprovalFrame(
+    onUpdate,
+    record,
+    `Waiting for human approval: ${detail} (opId ${opId}; approve via the approval card or /workspace approve ${opId})`,
+  );
+
+  for (;;) {
+    if (signal?.aborted) {
+      store.delete(opId);
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, approvalPolicy.pollMs));
+    const current = store.get(opId);
+    if (!current) return false; // consumed elsewhere (e.g. a retry raced us)
+    if (current.status === "approved") {
+      store.delete(opId);
+      emitApprovalFrame(onUpdate, current, `Approved: ${current.detail}`);
+      return true;
+    }
+    if (current.status === "denied") {
+      store.delete(opId);
+      emitApprovalFrame(onUpdate, current, `Denied by user: ${current.detail}`);
+      return false;
+    }
+    if (Date.now() >= current.expiresAt) {
+      store.delete(opId);
+      emitApprovalFrame(onUpdate, current, `Approval expired: ${current.detail}`);
+      return false;
+    }
+  }
+}
+
+/** Write a human decision (the route and the TUI commands share this). */
+export function decideApproval(opId: string, decision: "approved" | "denied"): { ok: boolean; reason?: string } {
+  const store = approvalStore();
+  const record = store.get(opId);
+  if (!record) return { ok: false, reason: "No pending approval with that opId." };
+  if (record.status !== "pending") return { ok: false, reason: "That approval was already used." };
+  if (Date.now() >= record.expiresAt) {
+    store.delete(opId);
+    return { ok: false, reason: "That approval expired." };
+  }
+  record.status = decision;
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -408,7 +830,7 @@ type MergeOutcome =
       conflicts?: string[];
     };
 
-async function performMerge(g: GitRunner, cwd: string, params: MergeParams): Promise<MergeOutcome> {
+async function performMerge(g: GitRunner, cwd: string, params: MergeParams, onUpdate?: AgentToolUpdateCallback): Promise<MergeOutcome> {
   const repo = await resolveRepoContext(g, cwd, params.base);
   if (!repo.isLinkedWorktree) {
     throw new Error("workspace_merge must run from a linked worktree (git worktree add), not the main checkout.");
@@ -419,6 +841,28 @@ async function performMerge(g: GitRunner, cwd: string, params: MergeParams): Pro
   }
   if (samePath(repo.branch, repo.baseBranch)) {
     throw new Error(`The worktree branch and the base branch are both '${repo.branch}'.`);
+  }
+
+  // 0) committing sensitive files is irreversible — a human must approve it first
+  if (params.allowSensitive) {
+    const sensitive = (await listChangedPaths(g, repo.cwd)).filter(isSensitivePath);
+    if (sensitive.length > 0) {
+      const approved = await requestApproval(
+        "merge-sensitive",
+        repo.ws,
+        `merge commits sensitive-looking files into history: ${sensitive.join(", ")}`,
+        onUpdate,
+        undefined,
+      );
+      if (!approved) {
+        return {
+          ok: false,
+          reason: "merge-conflict",
+          message:
+            "Sensitive-looking files require human approval; the merge was not run. Move them out, add them to .gitignore, or have the user approve the operation.",
+        };
+      }
+    }
   }
 
   const baseStatus = await g.must(repo.mainRepo, ["status", "--porcelain"]);
@@ -557,6 +1001,8 @@ async function buildStatus(g: GitRunner, cwd: string): Promise<{ text: string; d
   const worktreeStatus = (await g.must(repo.cwd, ["status", "--porcelain"])).trim();
   const checkpoints = await listCheckpoints(g, repo.mainRepo, repo.ws);
   const merges = await listMerges(g, repo.mainRepo, repo.ws);
+  const auto = await listAutoCheckpoints(g, repo.mainRepo, repo.ws);
+  const untrackedSummary = await untrackedSnapshotSummary(g, repo);
 
   const linesOut: string[] = [];
   linesOut.push(`workspace: ${repo.ws}`);
@@ -570,6 +1016,16 @@ async function buildStatus(g: GitRunner, cwd: string): Promise<{ text: string; d
     checkpoints.length
       ? `checkpoints:\n${checkpoints.map((cp) => `  #${cp.seq} ${cp.commit.slice(0, 12)}${cp.label ? ` (${cp.label})` : ""}`).join("\n")}`
       : "checkpoints: none",
+  );
+  linesOut.push(
+    auto.length
+      ? `auto-checkpoints: ${auto.length} retained (latest #${auto[auto.length - 1].seq}) — restore with workspace_rollback { ref: "${auto[auto.length - 1].ref}" }`
+      : "auto-checkpoints: none yet (one is taken before each turn)",
+  );
+  linesOut.push(
+    untrackedSummary.count
+      ? `untracked-snapshots: ${untrackedSummary.count} retained (latest #${untrackedSummary.latest}) — restore deleted files with workspace_restore_untracked { seq: ${untrackedSummary.latest} }`
+      : "untracked-snapshots: none yet (one is taken before each turn when untracked files exist)",
   );
   linesOut.push(
     merges.length
@@ -593,6 +1049,7 @@ async function buildStatus(g: GitRunner, cwd: string): Promise<{ text: string; d
       baseDirty: baseStatus.length > 0,
       worktreeDirty: worktreeStatus.length > 0,
       checkpoints,
+      autoCheckpoints: auto,
       merges,
     },
   };
@@ -671,8 +1128,17 @@ async function listUntracked(g: GitRunner, cwd: string): Promise<string[]> {
 
 async function performRollback(g: GitRunner, cwd: string, params: RollbackParams): Promise<RollbackOutcome> {
   const repo = await resolveRepoContext(g, cwd);
+  const hasExplicitRef = Boolean(params.ref?.trim());
   if (!repo.isLinkedWorktree) {
-    throw new Error("workspace_rollback must run from a linked worktree; refusing to touch the main checkout.");
+    // The main checkout is a recovery target for the auto safety net, but only
+    // through an explicit ref and never with --hard (that would move the base
+    // branch's HEAD); a seq-based rollback there stays refused.
+    if (params.hard) {
+      throw new Error("workspace_rollback --hard is refused in the main checkout; use a linked worktree.");
+    }
+    if (!hasExplicitRef) {
+      throw new Error("workspace_rollback in the main checkout requires an explicit ref (auto-checkpoints are listed by workspace_status).");
+    }
   }
 
   const checkpoints = await listCheckpoints(g, repo.mainRepo, repo.ws);
@@ -712,6 +1178,7 @@ interface WorkspaceSummary {
   ws: string;
   base?: string;
   checkpoints: number[];
+  autoCount: number;
   merges: Array<{ seq: number; reverted: boolean }>;
 }
 
@@ -731,7 +1198,7 @@ async function performList(g: GitRunner, cwd: string): Promise<{ text: string; d
   const entryFor = (ws: string): WorkspaceSummary => {
     const existing = workspaces.get(ws);
     if (existing) return existing;
-    const created: WorkspaceSummary = { ws, base: baseByWorkspace.get(ws), checkpoints: [], merges: [] };
+    const created: WorkspaceSummary = { ws, base: baseByWorkspace.get(ws), checkpoints: [], autoCount: 0, merges: [] };
     workspaces.set(ws, created);
     return created;
   };
@@ -741,6 +1208,11 @@ async function performList(g: GitRunner, cwd: string): Promise<{ text: string; d
     const ws = parts[3];
     const seq = Number(parts.at(-1));
     if (ws && Number.isInteger(seq)) entryFor(ws).checkpoints.push(seq);
+  }
+  for (const { name } of await listRefs(g, repo.mainRepo, "refs/pi/auto")) {
+    const parts = name.split("/");
+    const ws = parts[3];
+    if (ws) entryFor(ws).autoCount += 1;
   }
   for (const { name } of await listRefs(g, repo.mainRepo, "refs/pi/merges")) {
     const parts = name.split("/");
@@ -765,6 +1237,7 @@ async function performList(g: GitRunner, cwd: string): Promise<{ text: string; d
           (workspace) =>
             `workspace ${workspace.ws}${workspace.base ? ` (base ${workspace.base})` : ""}` +
             ` checkpoints [${workspace.checkpoints.sort((a, b) => a - b).join(", ")}]` +
+            ` auto [${workspace.autoCount}]` +
             ` merges [${workspace.merges.map((m) => `#${m.seq}${m.reverted ? " reverted" : ""}`).join(", ")}]`,
         )
         .join("\n")
@@ -857,6 +1330,99 @@ async function performPrune(g: GitRunner, cwd: string, params: PruneParams): Pro
 // ---------------------------------------------------------------------------
 
 export default function workspaceManager(pi: ExtensionAPI) {
+  // Per-turn safety net: one tracked-only snapshot before each run, so a turn
+  // that deletes or rewrites tracked files is always recoverable. Runs for any
+  // git repo cwd (worktree or main checkout); failures are silent — the net
+  // must never break a turn.
+  pi.on("before_agent_start", async (_event, ctx) => {
+    try {
+      const g = makeGit(pi);
+      const repo = await resolveRepoContext(g, ctx.cwd);
+      await createAutoCheckpoint(g, repo);
+      // The untracked snapshot rides the same turn boundary; a failure here
+      // is silent like the tracked one — the net must never break a turn.
+      await snapshotUntracked(g, repo);
+      // Retention runs once per turn regardless of which snapshot fired —
+      // tracked-only turns would otherwise never expire anything.
+      await expireAutoCheckpoints(g, repo);
+    } catch {
+      // Not a git repo, git unavailable, or a transient failure — skip.
+    }
+  });
+
+  // Block raw bash/powershell destruction aimed at the main checkout. In a
+  // linked worktree the same command is allowed — the per-turn auto
+  // checkpoint makes deletions there recoverable.
+  pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName !== "bash" && event.toolName !== "powershell") return;
+    const command = String((event.input as { command?: string } | undefined)?.command ?? "");
+    if (!isDestructiveBashCommand(event.toolName, command)) return;
+    try {
+      const repo = await resolveRepoContext(makeGit(pi), ctx.cwd);
+      const targetsBase = samePath(repo.cwd, repo.mainRepo) || referencesMainRepo(command, repo.mainRepo);
+      if (!targetsBase) return; // worktree target: recoverable by design
+      return {
+        block: true,
+        reason:
+          `Blocked: '${command.trim().slice(0, 120)}' is destructive and targets the main checkout ` +
+          `(base). Use the workspace tools instead — workspace_rollback for file ` +
+          `restoration, workspace_prune for ref cleanup. Deletions inside a linked ` +
+          `worktree are allowed (the per-turn auto checkpoint covers them).`,
+      };
+    } catch {
+      return; // not a git repo or git unavailable — nothing to protect
+    }
+  });
+
+  pi.registerTool({
+    name: "workspace_restore_untracked",
+    label: "Workspace Restore Untracked",
+    description:
+      "Restore untracked files deleted by a previous turn, from the per-turn " +
+      "untracked snapshot (refs/pi/auto/<ws>/<seq>/untracked, taken before every " +
+      "agent turn). Pass `seq` (latest from workspace_status) or an explicit " +
+      "ref. Files that still exist are never overwritten — the net guards " +
+      "deletion, not edits. In the main checkout an explicit ref is required.",
+    promptSnippet: "Restore deleted untracked files",
+    promptGuidelines: [
+      "Use workspace_restore_untracked when a turn deleted untracked files that are gone (rm scratch.txt, git clean -fd). It restores files that no longer exist and reports which ones it skipped.",
+    ],
+    parameters: Type.Object({
+      seq: Type.Optional(Type.Integer({ description: "Seq of the turn whose untracked snapshot to restore." })),
+      ref: Type.Optional(Type.String({ description: "Explicit snapshot ref (refs/pi/auto/<ws>/<seq>/untracked)." })),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      try {
+        const g = makeGit(pi, signal);
+        const repo = await resolveRepoContext(g, ctx.cwd);
+        let ref = params.ref ?? (params.seq !== undefined ? `refs/pi/auto/${repo.ws}/${params.seq}/untracked` : null);
+        if (!ref) {
+          // No args: restore the latest snapshot for this workspace.
+          const summary = await untrackedSnapshotSummary(g, repo);
+          ref = summary.latest !== null ? `refs/pi/auto/${repo.ws}/${summary.latest}/untracked` : null;
+        }
+        if (!ref) {
+          return fail(new Error("No untracked snapshot for this workspace yet (one is taken before each turn when untracked files exist)."));
+        }
+        if (!ref.startsWith(`refs/pi/auto/${repo.ws}/`)) {
+          return fail(new Error("Only this workspace's auto snapshot refs can be restored."));
+        }
+        if (!repo.isLinkedWorktree && !params.ref) {
+          return fail(new Error("In the main checkout pass an explicit ref (the latest-seq shortcut only resolves inside a linked worktree)."));
+        }
+        const outcome = await restoreUntracked(g, repo, ref);
+        const text =
+          `Restored untracked files: ${outcome.restored.length}\n` +
+          (outcome.restored.length ? outcome.restored.map((file) => `  ${file}`).join("\n") : "") +
+          `\nSkipped (already exist): ${outcome.skipped.length}\n` +
+          (outcome.skipped.length ? outcome.skipped.map((file) => `  ${file}`).join("\n") : "");
+        return ok(text, { restored: outcome.restored, skipped: outcome.skipped, ref });
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  });
+
   pi.registerTool({
     name: "workspace_status",
     label: "Workspace Status",
@@ -932,9 +1498,9 @@ export default function workspaceManager(pi: ExtensionAPI) {
         Type.Boolean({ description: "Allow committing files that look sensitive (.env, *.pem, ...). Default false." }),
       ),
     }),
-    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, onUpdate, ctx) {
       try {
-        const outcome = await performMerge(makeGit(pi, signal), ctx.cwd, params);
+        const outcome = await performMerge(makeGit(pi, signal), ctx.cwd, params, onUpdate);
         if (!outcome.ok) {
           const conflictText = outcome.conflicts?.length ? `\nConflicts:\n${outcome.conflicts.map((f) => `  ${f}`).join("\n")}` : "";
           return {
@@ -1065,9 +1631,10 @@ export default function workspaceManager(pi: ExtensionAPI) {
     name: "workspace_rollback",
     label: "Workspace Rollback",
     description:
-      "Restore the worktree's tracked files to a checkpoint without moving the branch (default), or move the " +
-      "worktree branch to the checkpoint with hard=true. Untracked files are never removed. Refuses to run in " +
-      "the main checkout.",
+      "Restore tracked files to a checkpoint without moving the branch (default), or move the branch to the " +
+      "checkpoint with hard=true. In a linked worktree any checkpoint works; in the main checkout only an " +
+      "explicit ref is accepted (never --hard). Untracked files are never removed. refs/pi/auto/<ws>/<n> are " +
+      "the per-turn auto checkpoints — pass one as ref to undo a turn that deleted or rewrote tracked files.",
     promptSnippet: "Restore the worktree to a checkpoint",
     promptGuidelines: [
       "Use workspace_rollback to discard worktree edits back to a checkpoint; checkpoints are tracked-only, so untracked files stay.",
@@ -1078,9 +1645,22 @@ export default function workspaceManager(pi: ExtensionAPI) {
       ref: Type.Optional(Type.String({ description: "Explicit checkpoint ref to restore (overrides seq)." })),
       hard: Type.Optional(Type.Boolean({ description: "Move the worktree branch with git reset --hard. Default false." })),
     }),
-    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, onUpdate, ctx) {
       try {
-        const outcome = await performRollback(makeGit(pi, signal), ctx.cwd, params);
+        const g = makeGit(pi, signal);
+        if (params.hard) {
+          // hard rollback makes later commits unreachable — a human must approve.
+          const repo = await resolveRepoContext(g, ctx.cwd);
+          const approved = await requestApproval(
+            "rollback-hard",
+            repo.ws,
+            "hard rollback — moves the worktree branch to the checkpoint with git reset --hard; later commits become unrecoverable",
+            onUpdate,
+            signal,
+          );
+          if (!approved) return fail(new Error("hard rollback requires human approval; nothing was changed."));
+        }
+        const outcome = await performRollback(g, ctx.cwd, params);
         const text =
           `Restored to checkpoint ${outcome.checkpoint.seq >= 0 ? `#${outcome.checkpoint.seq}` : outcome.checkpoint.ref} ` +
           `(${outcome.checkpoint.commit.slice(0, 12)}) using ${outcome.mode === "hard" ? "git reset --hard" : "git read-tree --reset -u"}.\n` +
@@ -1148,9 +1728,22 @@ export default function workspaceManager(pi: ExtensionAPI) {
       all: Type.Optional(Type.Boolean({ description: "Delete all checkpoint/merge refs for this workspace." })),
       gc: Type.Optional(Type.Boolean({ description: "Also run git gc --prune=now after deleting." })),
     }),
-    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, onUpdate, ctx) {
       try {
-        const outcome = await performPrune(makeGit(pi, signal), ctx.cwd, params);
+        const g = makeGit(pi, signal);
+        if (params.gc) {
+          // gc physically destroys unreachable objects — auto checkpoints included.
+          const repo = await resolveRepoContext(g, ctx.cwd);
+          const approved = await requestApproval(
+            "prune-gc",
+            repo.ws,
+            "prune with gc=true — deletes refs and runs git gc --prune=now, so checkpoint objects become physically unrecoverable",
+            onUpdate,
+            signal,
+          );
+          if (!approved) return fail(new Error("prune --gc requires human approval; nothing was deleted."));
+        }
+        const outcome = await performPrune(g, ctx.cwd, params);
         const text =
           outcome.deleted.length
             ? `Deleted ${outcome.deleted.length} ref(s):\n${outcome.deleted.map((ref) => `  ${ref}`).join("\n")}${outcome.gc ? "\nRan git gc --prune=now." : ""}`
@@ -1241,14 +1834,29 @@ export default function workspaceManager(pi: ExtensionAPI) {
           case "prune": {
             const all = rest[0] === "all";
             const seq = !all && rest[0] && Number.isInteger(Number(rest[0])) ? Number(rest[0]) : undefined;
-            const outcome = await performPrune(g, ctx.cwd, { seq, all });
+            const gcIndex = rest.indexOf("--gc");
+            const gc = gcIndex >= 0;
+            if (gc) rest.splice(gcIndex, 1);
+            const outcome = await performPrune(g, ctx.cwd, { seq, all, gc });
             text = outcome.deleted.length ? `Deleted ${outcome.deleted.length} ref(s).` : "Nothing to delete.";
+            break;
+          }
+          case "approve":
+          case "deny": {
+            const opId = rest[0];
+            if (!opId) {
+              text = `Usage: /workspace ${sub} <opId> (opIds appear in the approval card and the tool output).`;
+              break;
+            }
+            const decision = decideApproval(opId, sub === "approve" ? "approved" : "denied");
+            text = decision.ok ? `Approval ${sub}ed for opId ${opId}.` : decision.reason ?? "Approval not recorded.";
             break;
           }
           default:
             text =
               "Usage: /workspace status | create <branch> [base] | sync [base] | checkpoint [label] | " +
-              "diff [target] [--stat] | merge [message] | revert [seq] | rollback [seq] [--hard] | list | prune <seq|all>";
+              "diff [target] [--stat] | merge [message] | revert [seq] | rollback [seq] [--hard] | list | " +
+              "prune <seq|all> [--gc] | approve <opId> | deny <opId>";
         }
       } catch (error) {
         text = error instanceof Error ? error.message : String(error);

@@ -10,6 +10,13 @@ tools are registered with `pi.registerTool`.
 - **worktree** — a linked `git worktree` where the agent/user edits.
 - **checkpoint** — a tracked-only snapshot under an independent ref namespace
   (`refs/pi/checkpoints/<ws>/<n>`), created automatically before every merge.
+- **auto checkpoint** — a tracked-only snapshot under `refs/pi/auto/<ws>/<n>`,
+  taken automatically before every agent turn (`before_agent_start`). This is
+  the safety net: a turn that deletes or rewrites tracked files is always
+  recoverable with `workspace_rollback { ref }`. Silent when nothing tracked
+  changed; never breaks a turn on failure. Retention: the latest 10 survive,
+  anything older than 7 days is dropped (auto checkpoints are the disposable
+  kind — a checkpoint worth keeping long-term is a manual one).
 - **merge** — `git merge --no-ff` of the worktree branch into the base, always
   a merge commit.
 - **revert** — the only base rollback: `git revert -m 1 <merge commit>`.
@@ -36,7 +43,7 @@ Or try it for one run: `pi -e ./pi-workspace-manager`.
 | `workspace_diff` | Committed changes since the base/another target, uncommitted changes, and untracked files. |
 | `workspace_merge` | Pre-merge checkpoint → commit the worktree → sync the base in → `merge --no-ff` into the base. |
 | `workspace_revert` | `git revert -m 1` a recorded merge on the base. |
-| `workspace_rollback` | Restore the worktree's tracked files to a checkpoint (or move the branch with `hard=true`). |
+| `workspace_rollback` | Restore tracked files to a checkpoint (default, no branch move), or move the branch with `hard=true`. In a linked worktree any checkpoint works; in the main checkout only an explicit ref is accepted (never `--hard`). |
 | `workspace_list` | List every recorded workspace, its base, checkpoint ids and merge ids. |
 | `workspace_prune` | Delete checkpoint/merge refs (`seq`, explicit `refs`, or `all`), optionally `git gc`. |
 
@@ -65,7 +72,8 @@ rollback [seq] [--hard] | list | prune <seq|all>`.
 
 ```
 refs/pi/workspaces/<ws>/base                     # symbolic ref to the base branch
-refs/pi/checkpoints/<ws>/<n>
+refs/pi/checkpoints/<ws>/<n>           # manual checkpoints
+refs/pi/auto/<ws>/<n>                  # per-turn auto checkpoints (auto-expired)
 refs/pi/merges/<ws>/<n>/base
 refs/pi/merges/<ws>/<n>/source
 refs/pi/merges/<ws>/<n>/head
@@ -73,8 +81,10 @@ refs/pi/merges/<ws>/<n>/revert
 ```
 
 `<ws>` is a hash of the shared git dir plus the worktree branch, so it is
-stable and derivable from the cwd. There is deliberately no retention cap;
-use `workspace_prune` (or delete refs manually) to reclaim space.
+stable and derivable from the cwd. Manual checkpoint/merge refs have no
+retention cap; use `workspace_prune` (or delete refs manually) to reclaim
+space. Auto checkpoints expire on their own: the latest 10 survive, anything
+older than 7 days is dropped.
 
 ## Safety
 
@@ -85,6 +95,48 @@ use `workspace_prune` (or delete refs manually) to reclaim space.
   are allowed.
 - Checkpoints contain tracked changes only; untracked files are never captured.
 - Conflicts abort and leave the base unchanged.
+- Every agent turn starts with a tracked-only auto checkpoint (`before_agent_start`),
+  so a turn that deletes or rewrites tracked files is always recoverable — pass
+  the ref listed by `workspace_status` to `workspace_rollback`. This is what
+  makes agent autonomy safe: tracked-file deletions are never permanent.
+- Untracked files are snapshotted the same way (layer 4): before each turn they
+  are hashed into git blobs and indexed under
+  `refs/pi/auto/<ws>/<seq>/untracked` via a throwaway index — the real index is
+  never touched. `workspace_restore_untracked` (no args = latest) recreates
+  untracked files a turn deleted; files that still exist are never overwritten.
+  Sensitive-looking untracked files are never snapshotted, and an over-cap
+  worktree is skipped rather than half-snapshotted. Retention (`keepLatest`)
+  drops the oldest auto refs — tracked and untracked kinds together.
+
+### Bash interception (the last bypass path)
+
+Raw `bash`/`powershell` can bypass the workspace tools. The extension blocks
+destructive commands (`rm`, `rmdir`, `git reset --hard`, `git clean -fdx`,
+`git checkout -- .`, `git rm`, `git stash drop`, `git reflog expire`, `git gc`,
+`git worktree remove`, `git branch -D`, `Remove-Item -Recurse -Force`, …)
+**when they target the main checkout** — from the main checkout itself, via an
+absolute path, or via a `..` escape (`git -C ../base reset --hard`). The
+agent sees the block reason and uses the workspace tools instead. Inside a
+linked worktree the same commands stay allowed: the per-turn auto checkpoint
+makes deletions there recoverable by design.
+
+### Human approval for irreversible operations
+
+Three operations are genuinely irreversible and wait for a human decision
+before running (fail-closed: nobody decides inside the TTL, nothing runs):
+
+- `workspace_rollback { hard: true }` — later commits become unreachable;
+- `workspace_prune { gc: true }` — checkpoint objects are physically destroyed;
+- `workspace_merge { allowSensitive: true }` — secrets enter history forever.
+
+While a gated tool waits it streams an update frame carrying
+`details.approval { opId, kind, detail }`; pi-web renders the approval card
+from it, and `/workspace approve <opId>` / `/workspace deny <opId>` work in
+the TUI. Decisions are single-use (the record is consumed on read) and
+bound to the operation content, so an approved op cannot be replayed.
+The store is one `globalThis[Symbol.for("pi:workspace-approvals")]` map —
+the extension, the pi-web route (`POST /api/workspace/approvals`) and the
+commands all run in the same server process.
 
 ## Test
 

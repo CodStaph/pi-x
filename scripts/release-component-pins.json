@@ -4,7 +4,7 @@
     "reason": "Upgrade the bundled SDK to pi 1.8.0; packaged Code mode re-verified with desktop:verify. Adaptations: TypeBox comes from the typebox package (pi-ai stopped re-exporting Type), McpSignInCancelledError moved to the MCP runtime module, SessionManager.open is scoped to the session file folder for fork/clone, and MCP sign-in stores forward withRefreshLock."
   },
   "pi-web": {
-    "version": "0.10.0",
+    "version": "0.21.0",
     "reason": "Merged upstream pi-web through main@6fcd7d4 (segments A-G); fork adaptations documented in AGENTS.md."
   }
 }

@@ -17,9 +17,11 @@ import { ConversationNavigator, type ConversationTurnLocation } from "./Conversa
 import { ExtensionWidgets } from "./ExtensionWidgets";
 import { ExtensionStatusLine, formatExtensionStatusLine } from "./ExtensionStatusLine";
 import { AnsiText } from "./AnsiText";
+import { WorkspaceApprovalCard } from "./WorkspaceApprovalCard";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { phaseLabel } from "@/lib/chat-phase-label";
+import { decideWorkspaceApproval } from "@/lib/workspace-approvals";
 import { useAgentSession, type NoticeItem } from "@/hooks/useAgentSession";
 import { useDragDrop } from "@/hooks/useDragDrop";
 import { assignMessageKeys, createMessageKeyTracker } from "@/lib/message-keys";
@@ -290,7 +292,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const [restoreAnchorReady, setRestoreAnchorReady] = useState(false);
 
   const {
-    loading, error, messages, activeToolResults, entryIds, historyCursor, hasEarlierMessages, streamState,
+    loading, error, messages, activeToolResults, pendingApprovals, entryIds, historyCursor, hasEarlierMessages, streamState,
     agentRunning, bashRunning, pendingBash, modelNames, modelList, modelError, modelScopeWarnings, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId, summarizationRetry, automation, handleSetAutomation,
     isCompacting, compactError, compactNotice, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
@@ -1529,6 +1531,17 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 <span className="animate-[pulse_1.5s_infinite]">{phaseLabel(agentPhase, t, isCompacting)}</span>
               </div>
             )}
+
+            {Object.entries(pendingApprovals).map(([toolCallId, request]) => (
+              <WorkspaceApprovalCard
+                key={toolCallId}
+                request={request}
+                t={t}
+                onDecide={(decision) => {
+                  void decideWorkspaceApproval(request.opId, decision);
+                }}
+              />
+            ))}
 
             {bashRunning && !pendingBash && (
               <div className="py-2 text-[13px] text-text-muted">

@@ -29,6 +29,7 @@ import {
   reduceClientEvent,
   type ClientSessionState,
   type QueuedMessages,
+  type WorkspaceApprovalRequest,
 } from "@/lib/session/client-state";
 import {
   createAgentEventStream,
@@ -329,6 +330,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [activeLeafId, setActiveLeafId] = useState<string | null>(null);
   const [messages, setMessages] = useState<AgentMessage[]>([]);
   const [activeToolResults, setActiveToolResults] = useState<Map<string, ToolResultMessage>>(new Map());
+  const [pendingApprovals, setPendingApprovals] = useState<Record<string, WorkspaceApprovalRequest>>({});
   const [entryIds, setEntryIds] = useState<string[]>([]);
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [hasEarlierMessages, setHasEarlierMessages] = useState(false);
@@ -485,6 +487,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setCompactResult(next.compactResult);
     setCompactNotice(next.compactNotice);
     setSummarizationRetry(next.summarizationRetry);
+    setPendingApprovals(next.pendingApprovals);
   };
   // In-flight session reads, keyed by session id (or force:<id> for fresh reads).
   const loadFlightsRef = useRef(new Map<string, Promise<unknown>>());
@@ -2977,7 +2980,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   return {
     // State
-    data, loading, error, activeLeafId, messages, activeToolResults, entryIds, historyCursor, hasEarlierMessages, streamState,
+    data, loading, error, activeLeafId, messages, activeToolResults, pendingApprovals, entryIds, historyCursor, hasEarlierMessages, streamState,
     agentRunning, modelNames, modelList, modelError, modelScopeWarnings: visibleModelScopeWarnings, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId, retryLoad, dismissModelScopeWarnings,
     isCompacting, compactError, compactNotice, compactResult, currentModel, displayModel, modelSwitching, sessionStats,
