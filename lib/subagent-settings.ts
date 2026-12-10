@@ -10,11 +10,23 @@ export interface SubagentSettings {
   maxConcurrent: number;
 }
 
+export interface CodeReviewSettings {
+  enabled: boolean;
+  /** `provider/modelId` the reviewer runs on, or undefined to follow the parent session's model. */
+  model: string | undefined;
+  /** Review rounds per change cycle (review → fix → re-review). */
+  maxRounds: number;
+}
+
+export const DEFAULT_CODE_REVIEW_MAX_ROUNDS = 2;
+export const MAX_CODE_REVIEW_MAX_ROUNDS = 5;
+
 type StoredSubagentSettings = Record<string, unknown> & {
   version?: unknown;
   builtInEnabled?: unknown;
   disabledBuiltIns?: unknown;
   maxConcurrent?: unknown;
+  codeReview?: unknown;
 };
 
 export const DEFAULT_SUBAGENT_MAX_CONCURRENT = 10;
@@ -24,6 +36,24 @@ function readMaxConcurrent(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_SUBAGENT_MAX_CONCURRENT
     ? value
     : DEFAULT_SUBAGENT_MAX_CONCURRENT;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readCodeReview(value: unknown): CodeReviewSettings {
+  const stored = isRecord(value) ? value : {};
+  const model = typeof stored.model === "string" && stored.model.trim()
+    ? stored.model.trim()
+    : undefined;
+  const maxRounds = typeof stored.maxRounds === "number"
+    && Number.isInteger(stored.maxRounds)
+    && stored.maxRounds >= 1
+    && stored.maxRounds <= MAX_CODE_REVIEW_MAX_ROUNDS
+    ? stored.maxRounds
+    : DEFAULT_CODE_REVIEW_MAX_ROUNDS;
+  return { enabled: stored.enabled === true, model, maxRounds };
 }
 
 /**
@@ -165,4 +195,42 @@ export function writeSubagentMaxConcurrent(
     maxConcurrent,
   }, null, 2));
   return readSubagentSettings(settingsPath);
+}
+
+export function readCodeReviewSettings(settingsPath = getSubagentSettingsPath()): CodeReviewSettings {
+  return readCodeReview(readStoredSettings(settingsPath).codeReview);
+}
+
+/** Minimal edit of the stored `codeReview` object: fields this call did not touch keep their value. `model: null` clears the override. */
+export function writeCodeReviewSettings(
+  changes: Partial<Omit<CodeReviewSettings, "model"> & { model?: string | null }>,
+  settingsPath = getSubagentSettingsPath(),
+): CodeReviewSettings {
+  const stored = readStoredSettings(settingsPath);
+  const current = readCodeReview(stored.codeReview);
+  if (changes.model !== undefined && changes.model !== null && typeof changes.model !== "string") {
+    throw new Error("model must be a string");
+  }
+  const model = changes.model === undefined
+    ? current.model
+    : changes.model === null || changes.model.trim() === ""
+      ? undefined
+      : changes.model.trim();
+  if (changes.maxRounds !== undefined && (
+    typeof changes.maxRounds !== "number"
+    || !Number.isInteger(changes.maxRounds)
+    || changes.maxRounds < 1
+    || changes.maxRounds > MAX_CODE_REVIEW_MAX_ROUNDS
+  )) {
+    throw new Error(`maxRounds must be an integer between 1 and ${MAX_CODE_REVIEW_MAX_ROUNDS}`);
+  }
+  const maxRounds = changes.maxRounds ?? current.maxRounds;
+  const next = { enabled: changes.enabled ?? current.enabled, model, maxRounds };
+  mkdirSync(dirname(settingsPath), { recursive: true });
+  writePrivateFileAtomicSync(settingsPath, JSON.stringify({
+    ...stored,
+    version: 1,
+    codeReview: next,
+  }, null, 2));
+  return next;
 }

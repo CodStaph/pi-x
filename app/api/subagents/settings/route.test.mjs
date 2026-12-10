@@ -33,18 +33,46 @@ function request(body, contentType = "application/json") {
 test("settings route defaults off and persists both switch states", async () => {
   let response = await GET();
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { enabled: false, maxConcurrent: 10 });
+  assert.deepEqual(await response.json(), {
+    enabled: false,
+    maxConcurrent: 10,
+    codeReview: { enabled: false, model: null, maxRounds: 2 },
+  });
 
   response = await PUT(request({ enabled: true }));
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { enabled: true, maxConcurrent: 10 });
+  assert.deepEqual(await response.json(), {
+    enabled: true,
+    maxConcurrent: 10,
+    codeReview: { enabled: false, model: null, maxRounds: 2 },
+  });
   assert.deepEqual(
     JSON.parse(await readFile(join(testAgentDir, "agents", "settings.json"), "utf8")),
     { version: 1, builtInEnabled: true },
   );
 
   response = await PUT(request({ enabled: false }));
-  assert.deepEqual(await response.json(), { enabled: false, maxConcurrent: 10 });
+  assert.deepEqual(await response.json(), { enabled: false, maxConcurrent: 10, codeReview: { enabled: false, model: null, maxRounds: 2 } });
+});
+
+test("settings route persists and validates the code review settings", async () => {
+  let response = await PUT(request({ codeReview: { enabled: true, model: "openai/gpt-5", maxRounds: 3 } }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    enabled: false,
+    maxConcurrent: 10,
+    codeReview: { enabled: true, model: "openai/gpt-5", maxRounds: 3 },
+  });
+
+  response = await PUT(request({ codeReview: { model: null } }));
+  assert.deepEqual((await response.json()).codeReview, { enabled: true, model: null, maxRounds: 3 });
+
+  response = await PUT(request({ codeReview: { maxRounds: 9 } }));
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /between 1 and 5/);
+  response = await PUT(request({ codeReview: { enabled: "yes" } }));
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /codeReview\.enabled must be a boolean/);
 });
 
 test("settings route validates mutations", async () => {
@@ -60,7 +88,8 @@ test("settings route validates mutations", async () => {
 test("settings route validates and persists concurrency", async () => {
   let response = await PUT(request({ maxConcurrent: 2 }));
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { enabled: false, maxConcurrent: 2 });
+  const afterConcurrency = await response.json();
+  assert.equal(afterConcurrency.maxConcurrent, 2);
   response = await PUT(request({ maxConcurrent: 0 }));
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /between 1 and 32/);

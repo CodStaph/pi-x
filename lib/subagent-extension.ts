@@ -7,6 +7,7 @@ import {
   type SubagentRunInfo,
 } from "./subagents";
 import { MAX_SUBAGENT_INPUT_FILES } from "./subagent-input";
+import { maybeStartAutoReview } from "./code-review";
 
 export const HOST_SUBAGENT_EXTENSION_NAME = "pi-web-subagents";
 const HOST_SUBAGENT_EXTENSION_PATH = `<inline:${HOST_SUBAGENT_EXTENSION_NAME}>`;
@@ -320,6 +321,16 @@ export function createSubagentExtension(
           }
         },
       }));
+
+      // Automatic write-then-review: after a run settles, a read-only reviewer
+      // sub-agent inspects whatever the turn changed and reports back to this
+      // session (lib/code-review.ts). Gated by the code-review settings and the
+      // built-in profile's own switch; sub-agent sessions never load this
+      // extension, so a review cannot recurse into its own review.
+      pi.on("agent_settled", (event, ctx) => {
+        if (event.aborted) return;
+        void maybeStartAutoReview({ ctx, runtime });
+      });
     },
   };
 }

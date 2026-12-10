@@ -9,6 +9,14 @@ export interface SubagentProfilesResponse {
 export interface SubagentSettingsResponse {
   enabled: boolean;
   maxConcurrent: number;
+  codeReview?: CodeReviewSettings;
+}
+
+export interface CodeReviewSettings {
+  enabled: boolean;
+  /** `provider/modelId` the reviewer runs on, or null to follow the parent session's model. */
+  model: string | null;
+  maxRounds: number;
 }
 
 /** Code mode's one choice (ADR 0006): Automatic writes nothing, Always on adds `+codemode` to the global defaultTools. */
