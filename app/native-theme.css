@@ -7839,3 +7839,16 @@ html.native-desktop :is(
   background: var(--bg-hover);
   color: var(--text);
 }
+
+/* A pinch-zoomed page pans its visual viewport, and on Safari the root's
+   overflow lock can hold that pan back. Release the lock only while the page
+   is zoomed in (`html[data-zoomed]`, from `visualViewport.scale` in
+   hooks/useViewportHeight.ts); at 100% the document keeps its original lock,
+   and with it the pane boundaries that the lock already contains. Ported from
+   upstream v0.22.1 (#2006), which ships it in globals.css; the fork keeps its
+   own rules here so globals.css stays byte-identical to the recorded baseline. */
+html[data-zoomed],
+html[data-zoomed] body {
+  overflow: visible;
+  overscroll-behavior: auto;
+}

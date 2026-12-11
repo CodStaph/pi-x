@@ -449,6 +449,55 @@
       "structuralDrift": 28,
       "disposition": "accepted",
       "reason": "Routes homedir() through userHome() so Next's file tracer stops folding it into a build-time glob of the whole user profile \u2014 the walk that made every Windows build fail. One import plus call swaps; conflicts here would be textual."
+    },
+    "components/AgentsConfig.tsx": {
+      "risk": "medium",
+      "drift": 75,
+      "structuralDrift": 69,
+      "disposition": "accepted",
+      "reason": "The fork's built-in subagent panel: the global builtInEnabled switch, the built-in profile toggles (disabledBuiltIns), the agent profile editor and the automatic post-turn code-review settings. Upstream's file predates the feature; an upstream edit merges cleanly and silently drops a settings row, so it stays a review point."
+    },
+    "lib/subagent-settings.ts": {
+      "risk": "medium",
+      "drift": 64,
+      "structuralDrift": 64,
+      "disposition": "accepted",
+      "reason": "Fork-owned settings store for the built-in subagents (builtInEnabled, disabledBuiltIns, maxConcurrent) plus the code-review settings (enabled/model/maxRounds). Upstream has no such module; it is the persistence half of the feature, kept beside its reader/writer so the route and the panel share one authority."
+    },
+    "app/api/subagents/settings/route.ts": {
+      "risk": "medium",
+      "drift": 53,
+      "structuralDrift": 53,
+      "disposition": "accepted",
+      "reason": "GET/PATCH the fork's subagent settings (feature switch, built-in disable list, maxConcurrent) and the code-review settings through lib/subagent-settings.ts. An upstream edit to the route merges cleanly and silently drops the endpoints the panel depends on."
+    },
+    "lib/subagent-extension.ts": {
+      "risk": "medium",
+      "drift": 45,
+      "structuralDrift": 45,
+      "disposition": "accepted",
+      "reason": "The fork's inline built-in subagent extension (the Agent / get_subagent_result / steer_subagent tools, model-only exposure, legacy pi-subagents suppression, background-run notification). Upstream ships its own subagent extension with a different surface; a clean merge here would silently resurrect or drop the control tools."
+    },
+    "app/api/auth/login/[provider]/route.ts": {
+      "risk": "medium",
+      "drift": 37,
+      "structuralDrift": 37,
+      "disposition": "accepted",
+      "reason": "Fork's OAuthSSE login flow gained the manual-code handshake (crypto.randomUUID tokens, globalThis callback registry), the closed-stream guard and the Google AI Ultra `info` events streamed as notices with links (lib/oauth-login-text.ts localizes them). An upstream edit merges cleanly and silently drops the manual-code flow."
+    },
+    "lib/api-types.ts": {
+      "risk": "medium",
+      "drift": 34,
+      "structuralDrift": 34,
+      "disposition": "accepted",
+      "reason": "Fork API types added beside upstream's: the SubagentProfiles/SubagentSettings/CodeReviewSettings responses, McpCodemodePreference and the codemode inline-budget setting shape. Pure additions on an upstream file; a merge that reverts them breaks the subagent and MCP panels at typecheck time, which is why it is recorded instead of left to surface late."
+    },
+    "lib/subagents.ts": {
+      "risk": "medium",
+      "drift": 34,
+      "structuralDrift": 34,
+      "disposition": "accepted",
+      "reason": "Fork's subagent core: the pi-web:* custom entry types, the reserved control tool names, the code-review profile constant and prompt, and the profile file helpers (frontmatter round-trip, disabled-built-in resolution). Upstream's file carries its own subagent model; the two sides diverge on every function, so this is a permanent review point."
     }
   },
   "forkOwnedPaths": [
@@ -480,6 +529,7 @@
     "reduce": "Drift that can be removed without losing anything \u2014 desktop-only code that belongs in components/desktop/, or fork additions sitting in an upstream file that can move to a fork-owned one. Act on these."
   },
   "decisionLog": [
+    "2026-12-12 \u2014 the seven subagent/auth files that drifted past the medium threshold without a manifest entry were recorded: components/AgentsConfig.tsx, lib/subagent-settings.ts, app/api/subagents/settings/route.ts, lib/subagent-extension.ts, app/api/auth/login/[provider]/route.ts, lib/api-types.ts, lib/subagents.ts. All are fork features living in upstream-shared files (built-in subagents + code-review settings, the manual-code login handshake and the Google AI Ultra info events), all accepted. They existed since the subagent feature landed but were never recorded, so the auto-push policy could not block on them.",
     "2026-07-26 \u2014 lib/api-types.ts: fork update types moved to lib/app-update-types.ts; file now matches upstream and left the manifest.",
     "2026-07-26 \u2014 components/AppShell.tsx: desktop window chrome moved to components/desktop/ (-53 structural). The remaining 376 lines are the top-bar redesign; accepted.",
     "2026-07-26 \u2014 TabBar, FileExplorer, useTheme, FileViewer: assessed as generic improvements with zero desktop coupling. Upstreaming was declined, so accepted rather than reverted \u2014 reverting would delete working features to save CI review time.",

@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 
 import { MAX_CLIENT_ERROR_REPORT_BYTES } from "@/lib/client-error-report";
+import { shortenText } from "@/lib/text-cut";
 
 function clean(value: unknown, max: number): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   if (!trimmed) return undefined;
-  return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
+  return shortenText(trimmed, max);
 }
 
 /**

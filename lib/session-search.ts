@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
+import { sliceText } from "./text-cut";
 import type { SessionInfo } from "./types";
 
 const MAX_FILES = 500;
@@ -80,9 +81,9 @@ export async function searchSessionContents(
           session,
           ...(typeof entry.id === "string" ? { entryId: entry.id } : {}),
           blockIndex: matchedBlock!.blockIndex,
-          before: (start > 80 ? "..." : "") + text.slice(Math.max(0, start - 80), start).replace(/\s+/g, " ").trimStart(),
+          before: (start > 80 ? "..." : "") + sliceText(text, Math.max(0, start - 80), start).replace(/\s+/g, " ").trimStart(),
           match: match[0].replace(/\s+/g, " "),
-          after: text.slice(end, end + 80).replace(/\s+/g, " ").trimEnd() + (end + 80 < text.length ? "..." : ""),
+          after: sliceText(text, end, end + 80).replace(/\s+/g, " ").trimEnd() + (end + 80 < text.length ? "..." : ""),
         });
         found = true;
         break;

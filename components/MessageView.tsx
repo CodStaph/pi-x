@@ -21,6 +21,7 @@ import { isThinkingExpandedByDefault, THINKING_EXPANDED_EVENT } from "@/lib/thin
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
 import type { WrittenFile } from "@/lib/turn-written-files";
 import { skillExpansionToCommand } from "@/lib/slash-display";
+import { sliceText } from "@/lib/text-cut";
 import type { SubagentToolDetails } from "@/lib/subagent-extension";
 import { CODEMODE_TOOL_NAME, codemodeCalls, codemodeScript, codemodeScriptPreview, stripCodemodeHeader } from "@/lib/codemode-view";
 import { CodemodeCallList } from "./CodemodeToolView";
@@ -906,7 +907,7 @@ function AssistantMessageView({
           {unansweredTruncation && onCompact && (
             <button
               type="button"
-              onClick={onCompact}
+              onClick={() => onCompact()}
               disabled={isCompacting}
               style={{
                 display: "block",
@@ -1163,11 +1164,16 @@ function ToolCallBlock({ block, result, duration, aborted, defaultExpanded, onOp
   const resultIsEmpty = resultText === null ? false : (resultText.trim() === "(no output)" || resultText.trim() === "");
   const isError = (result?.isError ?? false)
     || (isApplyPatchToolName(block.toolName) && applyPatchResultHasFailures(result?.details));
+  // Neutral until the call has its final result, as pi's TUI draws a call in
+  // `toolPendingBg` until then: a running card read the same as a finished one (#2062).
+  const pending = !isError && result === undefined;
+  const divider = isError ? "1px solid rgba(248,113,113,0.25)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
   const subagent = isSubagentToolDetails(result?.details) ? result.details : null;
   const codemodeCallCount = codemode ? codemode.calls.length + codemode.omitted : 0;
 
   return (
     <div
+      data-tool-state={isError ? "error" : pending ? "pending" : "done"}
       style={{
         borderRadius: 7,
         overflow: "hidden",
@@ -1176,12 +1182,16 @@ function ToolCallBlock({ block, result, duration, aborted, defaultExpanded, onOp
           ? "1px solid rgba(248,113,113,0.45)"
           : aborted
             ? "1px solid rgba(148,163,184,0.4)"
-            : "1px solid rgba(34,197,94,0.25)",
+            : pending
+              ? "1px solid var(--border)"
+              : "1px solid rgba(34,197,94,0.25)",
         background: isError
           ? "rgba(248,113,113,0.05)"
           : aborted
             ? "rgba(148,163,184,0.06)"
-            : "rgba(34,197,94,0.04)",
+            : pending
+              ? "var(--bg-subtle)"
+              : "rgba(34,197,94,0.04)",
       }}
     >
       {/* ── Tool call header ── */}
@@ -1205,7 +1215,7 @@ function ToolCallBlock({ block, result, duration, aborted, defaultExpanded, onOp
         >
           <span
             title={mcpLabel ? block.toolName : undefined}
-            style={{ color: isError ? "var(--danger)" : aborted ? "var(--text-dim)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
+            style={{ color: isError ? "var(--danger)" : aborted ? "var(--text-dim)" : pending ? "var(--text-muted)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
           >
             {mcpLabel ? (
               <>
@@ -1260,7 +1270,7 @@ function ToolCallBlock({ block, result, duration, aborted, defaultExpanded, onOp
             lineHeight: 1.5,
             overflow: "auto",
             background: "var(--bg-subtle)",
-            borderTop: isError ? "1px solid rgba(248,113,113,0.25)" : "1px solid rgba(34,197,94,0.2)",
+            borderTop: divider,
             whiteSpace: "pre-wrap",
             wordBreak: "break-all",
           }}
@@ -1271,7 +1281,7 @@ function ToolCallBlock({ block, result, duration, aborted, defaultExpanded, onOp
 
       {/* ── Expanded: the calls a codemode script made ── */}
       {expanded && codemode && (
-        <CodemodeCallList calls={codemode.calls} omitted={codemode.omitted} isError={isError} />
+        <CodemodeCallList calls={codemode.calls} omitted={codemode.omitted} divider={divider} />
       )}
 
       {/* ── Result images — always visible, independent of the collapsed details ── */}
@@ -1279,7 +1289,7 @@ function ToolCallBlock({ block, result, duration, aborted, defaultExpanded, onOp
 
       {/* ── Expanded: applied-patch split diff ── */}
       {expanded && patchFiles && (
-        <div style={{ borderTop: "var(--hairline) solid rgba(34,197,94,0.15)", background: "var(--bg)" }}>
+        <div style={{ borderTop: divider, background: "var(--bg)" }}>
           <ApplyPatchDiffView files={patchFiles} />
         </div>
       )}
@@ -1313,13 +1323,16 @@ interface ResultDiff {
   text: string;
 }
 
+/** The divider above a paired diff result: the call has its result, so it is done. */
+const DONE_DIVIDER = "1px solid rgba(34,197,94,0.15)";
+
 function PairedDiffResult({ diff }: {
   diff: ResultDiff;
 }) {
   return (
     <div
       style={{
-        borderTop: "var(--hairline) solid rgba(34,197,94,0.15)",
+        borderTop: DONE_DIVIDER,
         background: "var(--bg)",
       }}
     >
@@ -1657,7 +1670,7 @@ function getApplyPatchFiles(block: ToolCallContent, result?: ToolResultMessage):
 function summarizeApplyPatchInput(block: ToolCallContent): string | null {
   const paths = extractApplyPatchPaths(getApplyPatchInputText(block.input, block.rawInput));
   if (paths.length === 0) return null;
-  return paths.join(", ").slice(0, 120);
+  return sliceText(paths.join(", "), 0, 120);
 }
 
 function getResultDiff(result: ToolResultMessage): ResultDiff | null {
@@ -1731,16 +1744,18 @@ function ResultImages({ images, isError }: { images: ImageContent[]; isError: bo
   );
 }
 
-function PairedResult({ text, isEmpty, isError }: {
+function PairedResult({ text, isEmpty, isError, pending = false }: {
   text: string;
   isEmpty: boolean;
   isError: boolean;
+  /** A shell's live output, before the call's final result. */
+  pending?: boolean;
 }) {
   const { t } = useI18n();
   return (
     <div
       style={{
-        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : "rgba(34,197,94,0.15)"}`,
+        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : pending ? "var(--border)" : "rgba(34,197,94,0.15)"}`,
         background: isError ? "rgba(248,113,113,0.04)" : "var(--bg-subtle)",
       }}
     >
@@ -2104,7 +2119,7 @@ function formatCustomType(type: string): string {
 function previewText(text: string): string {
   const normalized = text.replace(/\s+/g, " ").trim();
   if (!normalized) return "Show extension message";
-  return normalized.length > 140 ? `${normalized.slice(0, 140)}...` : normalized;
+  return normalized.length > 140 ? sliceText(normalized, 0, 140) + "..." : normalized;
 }
 
 
@@ -2115,14 +2130,14 @@ function getToolPreview(block: ToolCallContent): string {
   if (keys.length === 0) return "";
 
   // Common tool input patterns
-  if ("command" in input) return String(input.command).slice(0, 120);
-  if ("path" in input) return String(input.path).slice(0, 120);
-  if ("file_path" in input) return String(input.file_path).slice(0, 120);
-  if ("pattern" in input) return String(input.pattern).slice(0, 120);
-  if ("query" in input) return String(input.query).slice(0, 120);
+  if ("command" in input) return sliceText(String(input.command), 0, 120);
+  if ("path" in input) return sliceText(String(input.path), 0, 120);
+  if ("file_path" in input) return sliceText(String(input.file_path), 0, 120);
+  if ("pattern" in input) return sliceText(String(input.pattern), 0, 120);
+  if ("query" in input) return sliceText(String(input.query), 0, 120);
 
   const first = input[keys[0]];
-  return String(first).slice(0, 120);
+  return sliceText(String(first), 0, 120);
 }
 
 function formatUsage(usage: {

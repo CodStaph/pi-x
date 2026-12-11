@@ -1732,12 +1732,12 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
       const nativeEvent = e.nativeEvent;
       const enterKey = e.key === "Enter" && !e.shiftKey;
-      const sendShortcut = isMobile || enterSendMode === "ctrlEnter"
+      const sendShortcut = enterSendMode === "ctrlEnter"
         ? enterKey && (e.ctrlKey || e.metaKey)
         : enterKey;
       // Popup menus and the IME guard take plain Enter in either send mode on a
-      // desktop keyboard. Mobile keyboards insert a line break on Enter, so they
-      // keep using the send shortcut there.
+      // desktop keyboard. On a phone they take the send shortcut: plain Enter
+      // breaks the line there unless Enter is the one that sends.
       const acceptShortcut = isMobile ? sendShortcut : enterKey;
       const recentlyComposed = Date.now() - lastCompositionEndAtRef.current < COMPOSITION_END_ENTER_GRACE_MS;
       const isComposing =
@@ -2903,7 +2903,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   onClick={() => sendQueued("followup")}
                   disabled={!canQueueStreamingMessage}
                   title={attachedImages.length ? t("chat.imagesCannotQueue") : t("chat.followUpTitle")}
-                  aria-keyshortcuts="Alt+Enter"
+                  aria-keyshortcuts={enterSendMode === "ctrlEnter" ? "Control+Alt+Enter Meta+Alt+Enter" : "Alt+Enter"}
                   className="composer-queue-button"
                   data-kind="followup"
                 >

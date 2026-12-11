@@ -1,4 +1,5 @@
 import { describeRunError } from "./run-error";
+import { shortenText } from "../text-cut";
 import type { ScheduledTaskEvent } from "./types";
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
@@ -19,7 +20,7 @@ const MAX_ERROR_LENGTH = 140;
 export function shortError(error: string | undefined): string {
   const line = (error ?? "").split("\n").find((text) => text.trim()) ?? "";
   const text = line.trim();
-  return text.length > MAX_ERROR_LENGTH ? `${text.slice(0, MAX_ERROR_LENGTH - 1)}…` : text;
+  return text.length > MAX_ERROR_LENGTH ? shortenText(text, MAX_ERROR_LENGTH) : text;
 }
 
 /**

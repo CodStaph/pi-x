@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import type { BranchPreview, LeafChangeOptions, SessionEntry, SessionTreeNode } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
+import { sliceText } from "@/lib/text-cut";
 
 interface Props {
   tree: SessionTreeNode[];
@@ -103,7 +104,7 @@ function getLabel(entry: SessionEntry): string {
         .map((b) => b.text)
         .join(" ");
     }
-    if (text.length > 40) text = text.slice(0, 40) + "…";
+    if (text.length > 40) text = `${sliceText(text, 0, 40)}…`;
     if (text) return text;
     if (msg.role === "assistant") return "[assistant]";
   }

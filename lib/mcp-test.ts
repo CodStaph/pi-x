@@ -24,6 +24,7 @@ import type {
   PiSdkInternals,
   StdioTransport,
 } from "./pi-sdk-internals";
+import { shortenText, sliceText } from "./text-cut";
 
 // Settings › MCP's Test (ADR 0006): connect one `mcp.json` entry once, outside
 // any session, list what it offers, and close it again. It connects the way a
@@ -137,18 +138,15 @@ function aborted(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
 }
 
-function clip(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
 /** The start of a message, masked and then shortened. */
 function headOf(text: string, redact: (text: string) => string, max: number): string {
-  return clip(redact(text.slice(0, REDACT_WINDOW_CHARS)), max);
+  return shortenText(redact(sliceText(text, 0, REDACT_WINDOW_CHARS)), max);
 }
 
 /** The end of a stderr tail, masked and then shortened. */
 function tailOf(text: string, redact: (text: string) => string, max: number): string {
-  return redact(text.slice(-REDACT_WINDOW_CHARS)).slice(-max);
+  const masked = redact(sliceText(text, text.length - REDACT_WINDOW_CHARS));
+  return sliceText(masked, masked.length - max);
 }
 
 /** A status's `error`, as a test and a session's MCP host record it: masked, then its start. */

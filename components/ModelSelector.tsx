@@ -231,6 +231,11 @@ export function ModelSelector({
       {open && anchorRect && (() => {
         const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
         const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
+        // keyboard does not shrink and a pinch zoom can pan past: measure from
+        // the visible part's edges and hang an upward panel from `top` rather
+        // than from `bottom`. A phone panel spans the visible width, so a
+        // zoomed (or auto-zoomed) page keeps its filter and rows on screen.
+        const viewportLeft = window.visualViewport?.offsetLeft ?? 0;
         const spaceAbove = anchorRect.top - 8;
         const spaceBelow = viewportHeight - anchorRect.bottom - 8;
         const openAbove = placement === "up" || spaceAbove > spaceBelow;
@@ -239,7 +244,7 @@ export function ModelSelector({
           ? { bottom: viewportHeight - anchorRect.top + 6 }
           : { top: anchorRect.bottom + 6 };
         const horizontalPosition: CSSProperties = isMobile
-          ? { left: 8, right: 8, maxWidth: "calc(100vw - 16px)" }
+          ? { left: viewportLeft + 8, width: Math.max(0, viewportWidth - 16) }
           : { left: anchorRect.left, width: "max-content", minWidth: anchorRect.width, maxWidth: Math.max(anchorRect.width, viewportWidth - anchorRect.left - 8) };
 
         return (

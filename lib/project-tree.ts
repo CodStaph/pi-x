@@ -1,4 +1,5 @@
 import type { BranchPreview } from "@/lib/types";
+import { sliceText } from "./text-cut";
 import { withoutMessageSignatures } from "./message-signatures";
 
 // BranchNavigator still traverses recursively, so keep the response tree shallow.
@@ -117,7 +118,7 @@ function previewForEntry(entry: ProjectableEntry): BranchPreview | undefined {
   }
 
   if (text.length > MAX_BRANCH_PREVIEW_LENGTH) {
-    text = text.slice(0, MAX_BRANCH_PREVIEW_LENGTH) + "…";
+    text = `${sliceText(text, 0, MAX_BRANCH_PREVIEW_LENGTH)}…`;
   } else if (!text) {
     text = hasImage
       ? "[image]"

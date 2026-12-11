@@ -1,40 +1,58 @@
 import { useSyncExternalStore } from "react";
+import { useIsMobile } from "./useIsMobile";
 
 export type EnterSendMode = "enter" | "ctrlEnter";
 
 export const ENTER_SEND_MODE_STORAGE_KEY = "pi-enter-send-mode";
-export const ENTER_SEND_MODE_DEFAULT: EnterSendMode = "enter";
 
-function readStoredMode(): EnterSendMode {
+/** The Send key chosen in Settings on this browser, or `unset`: then the device decides. */
+export type EnterSendChoice = EnterSendMode | "unset";
+
+function readStoredChoice(): EnterSendChoice {
   try {
     const raw = window.localStorage.getItem(ENTER_SEND_MODE_STORAGE_KEY);
-    return raw === "ctrlEnter" ? "ctrlEnter" : "enter";
+    return raw === "enter" || raw === "ctrlEnter" ? raw : "unset";
   } catch {
-    return ENTER_SEND_MODE_DEFAULT;
+    return "unset";
   }
 }
 
-let mode: EnterSendMode | null = null;
+let choice: EnterSendChoice | null = null;
 const listeners = new Set<() => void>();
 
-function getSnapshot(): EnterSendMode {
-  if (mode === null) mode = readStoredMode();
-  return mode;
+function getSnapshot(): EnterSendChoice {
+  if (choice === null) choice = readStoredChoice();
+  return choice;
 }
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 export function setEnterSendMode(next: EnterSendMode): void {
-  mode = next;
+  choice = next;
   try {
     window.localStorage.setItem(ENTER_SEND_MODE_STORAGE_KEY, next);
   } catch {}
   listeners.forEach((listener) => listener());
 }
 
+/**
+ * The send shortcut in effect: the choice made on this browser, else Enter on
+ * a desktop keyboard and Ctrl/Cmd+Enter on a phone, whose Enter key is its
+ * only way to break a line (the Send button sends there).
+ */
+export function effectiveEnterSendMode(stored: EnterSendChoice, isMobile: boolean): EnterSendMode {
+  if (stored !== "unset") return stored;
+  return isMobile ? "ctrlEnter" : "enter";
+}
+
+/** The send shortcut in effect, which the composer uses and Settings shows as selected. */
 export function useEnterSendMode(): EnterSendMode {
-  return useSyncExternalStore(subscribe, getSnapshot, () => ENTER_SEND_MODE_DEFAULT);
+  const stored = useSyncExternalStore(subscribe, getSnapshot, () => "unset" as EnterSendChoice);
+  const isMobile = useIsMobile();
+  return effectiveEnterSendMode(stored, isMobile);
 }

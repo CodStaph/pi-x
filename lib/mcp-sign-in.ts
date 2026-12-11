@@ -12,6 +12,7 @@ import {
   type McpSignInWriteGuard,
 } from "./mcp-sign-out";
 import { recordMcpStatus } from "./mcp-status";
+import { shortenText } from "./text-cut";
 import {
   closeTestConnection,
   createTestRedactor,
@@ -634,7 +635,7 @@ export function pasteMcpSignInRedirect(flowId: string, input: unknown): McpSignI
   const denied = url.searchParams.get("error");
   if (denied) {
     const description = url.searchParams.get("error_description") ?? denied;
-    return refuse(400, "redirect-denied", description.length > DENIAL_MAX_CHARS ? `${description.slice(0, DENIAL_MAX_CHARS - 1)}…` : description);
+    return refuse(400, "redirect-denied", shortenText(description, DENIAL_MAX_CHARS));
   }
   if (!url.searchParams.get("code")) return refuse(400, "redirect-no-code", "The address does not contain an authorization code");
   setPhase(flow, "finishing");
