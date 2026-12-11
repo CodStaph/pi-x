@@ -492,6 +492,27 @@
       "disposition": "accepted",
       "reason": "Fork API types added beside upstream's: the SubagentProfiles/SubagentSettings/CodeReviewSettings responses, McpCodemodePreference and the codemode inline-budget setting shape. Pure additions on an upstream file; a merge that reverts them breaks the subagent and MCP panels at typecheck time, which is why it is recorded instead of left to surface late."
     },
+    "app/api/skills/route.ts": {
+      "risk": "medium",
+      "drift": 99,
+      "structuralDrift": 99,
+      "disposition": "accepted",
+      "reason": "Ported from upstream v0.22.1 (#2003): the PATCH takes `cwd`, loads the skills for that cwd through the resource loader (the loader is the allow-list, so a skill linked in from any folder toggles and a file the loader does not list is refused), and reports read-only skill files as 409 read_only. The fork's own file-access helpers stand in for upstream's cwdAccessRefusal/errorCode."
+    },
+    "lib/markdown.ts": {
+      "risk": "medium",
+      "drift": 67,
+      "structuralDrift": 67,
+      "disposition": "accepted",
+      "reason": "Upstream's markdown renderer with the fork's own additions (app-link scheme stripping) and, since 2026-12-12, the ported v0.22.1 fixes: bracket display math inside blockquotes (#2059), a map's colon kept out of Windows path detection (#2009), and chat messages parsing no frontmatter so a reply opening with --- renders as written (#2011). An upstream merge here conflicts on all three and needs re-porting."
+    },
+    "hooks/useEnterSendMode.ts": {
+      "risk": "medium",
+      "drift": 38,
+      "structuralDrift": 38,
+      "disposition": "accepted",
+      "reason": "Ported from upstream v0.22.1 (#1993): the stored choice gains `unset` and `effectiveEnterSendMode()` turns it into the shortcut in effect (Enter on a desktop keyboard, Ctrl/Cmd+Enter on a phone), so a phone with Send key set to Enter actually sends on Enter. The composer and Settings read the effective mode."
+    },
     "lib/subagents.ts": {
       "risk": "medium",
       "drift": 34,
@@ -529,6 +550,7 @@
     "reduce": "Drift that can be removed without losing anything \u2014 desktop-only code that belongs in components/desktop/, or fork additions sitting in an upstream file that can move to a fork-owned one. Act on these."
   },
   "decisionLog": [
+    "2026-12-12 \u2014 lib/markdown.ts and hooks/useEnterSendMode.ts drifted once the v0.22.1 port (79b609c0) took upstream's changes into them; both are recorded as accepted fork edits of upstream files (the ported fixes plus the fork's own additions).",
     "2026-12-12 \u2014 the seven subagent/auth files that drifted past the medium threshold without a manifest entry were recorded: components/AgentsConfig.tsx, lib/subagent-settings.ts, app/api/subagents/settings/route.ts, lib/subagent-extension.ts, app/api/auth/login/[provider]/route.ts, lib/api-types.ts, lib/subagents.ts. All are fork features living in upstream-shared files (built-in subagents + code-review settings, the manual-code login handshake and the Google AI Ultra info events), all accepted. They existed since the subagent feature landed but were never recorded, so the auto-push policy could not block on them.",
     "2026-07-26 \u2014 lib/api-types.ts: fork update types moved to lib/app-update-types.ts; file now matches upstream and left the manifest.",
     "2026-07-26 \u2014 components/AppShell.tsx: desktop window chrome moved to components/desktop/ (-53 structural). The remaining 376 lines are the top-bar redesign; accepted.",

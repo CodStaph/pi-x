@@ -132,7 +132,7 @@ test("high and medium overlaps require review; low-only does not", () => {
 test("untouched and ignored files never trigger review", () => {
   const result = classifyIncomingChanges(
     // Neither file is in the manifest: one was never drifted, one has no entry.
-    ["app/api/skills/route.ts", "lib/settings-navigation.ts", "package-lock.json", ""],
+    ["app/api/skills/content/route.ts", "lib/settings-navigation.ts", "package-lock.json", ""],
     manifest,
   );
   assert.equal(result.reviewRequired, false);
