@@ -7,7 +7,7 @@ import {
   type SubagentRunInfo,
 } from "./subagents";
 import { MAX_SUBAGENT_INPUT_FILES } from "./subagent-input";
-import { maybeStartAutoReview } from "./code-review";
+import { clearAutoReviewState, maybeStartAutoReview, snapshotAutoReviewFiles } from "./code-review";
 
 export const HOST_SUBAGENT_EXTENSION_NAME = "pi-web-subagents";
 const HOST_SUBAGENT_EXTENSION_PATH = `<inline:${HOST_SUBAGENT_EXTENSION_NAME}>`;
@@ -322,6 +322,15 @@ export function createSubagentExtension(
         },
       }));
 
+      // Snapshot the worktree at each run's start so the settle handler can diff
+      // it: files written by shell redirection, scripts, or cp/mv show up in git
+      // status even though no edit/write tool call ran.
+      pi.on("agent_start", (_event, ctx) => {
+        snapshotAutoReviewFiles(ctx);
+      });
+      pi.on("session_shutdown", (_event, ctx) => {
+        clearAutoReviewState(ctx);
+      });
       // Automatic write-then-review: after a run settles, a read-only reviewer
       // sub-agent inspects whatever the turn changed and reports back to this
       // session (lib/code-review.ts). Gated by the code-review settings and the
