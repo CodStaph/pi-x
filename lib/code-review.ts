@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { ExtensionContext } from "./pi-types";
 import { CODE_REVIEW_PROFILE, resolveSubagentProfile } from "./subagents";
 import { getSubagentSettingsPath, readCodeReviewSettings } from "./subagent-settings";
@@ -28,6 +32,31 @@ const SOURCE_EXTENSIONS = new Set([
 /** `git apply` / `am` / `cherry-pick` / `merge` land a patch without an edit tool call. */
 const PATCH_COMMAND_RE = /\bgit\s+(?:apply|am|cherry-pick|merge)\b/;
 
+/**
+ * Shell verbs that land file content without an edit tool call — the fallback
+ * for repositories git cannot describe (the git worktree scan covers them in
+ * real repositories). Best effort: a script that writes files internally is
+ * still invisible here.
+ */
+const DEST_AFTER_VERB_RE =
+  /(?:^|[\s;&|(])(?:>>?|1?>|2?>|\btee\b|\bSet-Content\b|\bOut-File\b|\bAdd-Content\b|\bcurl\s+-o\b|\bwget\s+-O\b)\s*["']?([^\s"';|]+)/gi;
+/** `cp` / `mv` take their destination as the last token of the command. */
+const MOVE_DEST_RE = /(?:^|[\s;&|(])\b(?:cp|mv)\b\s+(?:"[^"]+"|[^\s]+)\s+(?:"[^"]+"|[^\s]+)/g;
+
+function redirectTargets(command: string): string[] {
+  const targets: string[] = [];
+  const take = (raw: string) => {
+    const target = raw.replace(/[;&|]+$/, "").replace(/^["']|["']$/g, "");
+    if (target && !target.startsWith("-")) targets.push(target);
+  };
+  for (const match of command.matchAll(DEST_AFTER_VERB_RE)) take(match[1]);
+  for (const match of command.matchAll(MOVE_DEST_RE)) {
+    const tokens = match[0].trim().split(/\s+/);
+    if (tokens.length > 0) take(tokens[tokens.length - 1]);
+  }
+  return targets;
+}
+
 interface ToolCallLike {
   toolName?: unknown;
   name?: unknown;
@@ -52,6 +81,37 @@ function hasSourceExtension(path: string): boolean {
   const dot = path.lastIndexOf(".");
   if (dot < 0 || dot < path.lastIndexOf("/")) return false;
   return SOURCE_EXTENSIONS.has(path.slice(dot).toLowerCase());
+}
+
+/**
+ * Source files the worktree currently reports as added, modified, or deleted —
+ * or undefined when `cwd` is not a git repository (the caller falls back to
+ * scanning the run's tool calls).
+ */
+function gitStatusSourceFiles(cwd: string): string[] | undefined {
+  try {
+    const result = spawnSync("git", ["status", "--porcelain", "-uall"], { cwd, encoding: "utf8" });
+    if (result.error || result.status !== 0) return undefined;
+    const paths = new Set<string>();
+    for (const line of result.stdout.split("\n")) {
+      if (line.length < 4) continue;
+      let path = line.slice(3);
+      if (path.startsWith('"') && path.endsWith('"')) path = path.slice(1, -1);
+      if (path.includes(" -> ")) path = path.slice(path.indexOf(" -> ") + 4);
+      if (hasSourceExtension(path)) paths.add(path);
+    }
+    return [...paths];
+  } catch {
+    return undefined;
+  }
+}
+
+function contentHash(cwd: string, path: string): string | undefined {
+  try {
+    return createHash("sha256").update(readFileSync(resolve(cwd, path))).digest("hex");
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -82,30 +142,40 @@ export function scanRunEntries(entries: readonly unknown[]): { calls: ToolCallLi
 
 /**
  * Source files the run's tool calls wrote. `edit` / `write` carry their path;
- * patch-applying bash commands are reported as a synthetic entry so the reviewer
- * still learns something changed even without a path.
+ * patch-applying bash commands and shell redirections (`> src/a.ts`,
+ * `tee`, `cp`, `Set-Content`, ...) are reported so a reviewer still learns
+ * something changed without an edit tool call. In git repositories the
+ * worktree scan is the authority and this list is only the fallback.
  */
 export function touchedSourceFiles(calls: readonly ToolCallLike[]): string[] {
   const paths: string[] = [];
+  const push = (path: string) => { if (path && hasSourceExtension(path)) paths.push(path); };
+  const pushAny = (path: string) => { if (path) paths.push(path); };
   for (const call of calls) {
     const toolName = String(call.toolName ?? call.name ?? "").toLowerCase();
     const input = isRecord(call.input) ? call.input : isRecord(call.arguments) ? call.arguments : {};
     if (toolName === "edit" || toolName === "write") {
-      const path = typeof input.path === "string" ? input.path : undefined;
-      if (path && hasSourceExtension(path)) paths.push(path);
+      push(typeof input.path === "string" ? input.path : "");
     } else if (toolName === "bash" || toolName === "powershell") {
       const command = typeof input.command === "string" ? input.command : "";
-      if (PATCH_COMMAND_RE.test(command)) paths.push(`(patch applied: ${command.slice(0, 80)})`);
+      if (PATCH_COMMAND_RE.test(command)) pushAny(`(patch applied: ${command.slice(0, 80)})`);
+      for (const target of redirectTargets(command)) push(target);
     }
   }
   return [...new Set(paths)];
 }
 
-declare global {
-  var __piCodeReviewRounds: Map<string, number> | undefined;
+interface AutoReviewState {
+  rounds: number;
+  /** Path → content hash at the run's start (git scan), for the delta at settle. */
+  files: Map<string, string | undefined>;
 }
 
-function getCodeReviewRounds(): Map<string, number> {
+declare global {
+  var __piCodeReviewRounds: Map<string, AutoReviewState> | undefined;
+}
+
+function getCodeReviewRounds(): Map<string, AutoReviewState> {
   if (!globalThis.__piCodeReviewRounds) globalThis.__piCodeReviewRounds = new Map();
   return globalThis.__piCodeReviewRounds;
 }
@@ -128,8 +198,8 @@ function buildReviewTask(touched: string[]): string {
     ? touched.join(", ")
     : "(run git diff to find them)";
   return [
-    "The parent session just finished a turn that modified source files.",
-    `Files touched by tool calls in this turn: ${files}`,
+    "The parent session just finished a run that changed source files.",
+    `Files whose content changed during this run: ${files}`,
     "Inspect the changes — start with `git diff` / `git status`, then read the changed regions and their callers — and report:",
     "- correctness bugs, each with file and line",
     "- quality issues: unclear naming, missing error handling, dead code, swallowed exceptions",
@@ -141,9 +211,32 @@ function buildReviewTask(touched: string[]): string {
 }
 
 /**
- * Start an automatic review when the settled run touched source files, subject to
+ * Record the worktree's dirty source files at a run's start, so
+ * `maybeStartAutoReview` can diff them at settle. No-op outside a git repository.
+ */
+export function snapshotAutoReviewFiles(ctx: ExtensionContext): void {
+  const current = gitStatusSourceFiles(ctx.cwd);
+  if (!current) return;
+  const sessionId = ctx.sessionManager.getSessionId();
+  const state = getCodeReviewRounds().get(sessionId) ?? { rounds: 0, files: new Map() };
+  state.files = new Map(current.map((path) => [path, contentHash(ctx.cwd, path)]));
+  getCodeReviewRounds().set(sessionId, state);
+}
+
+/** Drop a session's round state when its session shuts down. */
+export function clearAutoReviewState(ctx: ExtensionContext): void {
+  getCodeReviewRounds().delete(ctx.sessionManager.getSessionId());
+}
+
+/**
+ * Start an automatic review when the settled run changed source files, subject to
  * the stored code-review settings and the round cap. Never throws: a failure to
  * start a reviewer must not break the parent session's settle sequence.
+ *
+ * In a git repository the worktree state is the authority: files added,
+ * modified, or deleted during the run are detected however they were written
+ * (tool calls, shell redirection, scripts, `cp`/`mv`). Elsewhere the run's tool
+ * calls are scanned instead.
  */
 export async function maybeStartAutoReview(options: {
   ctx: ExtensionContext;
@@ -161,19 +254,36 @@ export async function maybeStartAutoReview(options: {
     : resolveSubagentProfile(ctx.cwd, CODE_REVIEW_PROFILE) !== undefined;
   if (!profileEnabled) return;
 
+  const sessionId = ctx.sessionManager.getSessionId();
+  const rounds = getCodeReviewRounds();
+  const state = rounds.get(sessionId) ?? { rounds: 0, files: new Map<string, string | undefined>() };
   const entries = ctx.sessionManager.getEntries() as readonly unknown[];
-  const { calls, reviewDelivered } = scanRunEntries(entries);
-  const touched = touchedSourceFiles(calls);
+  const { reviewDelivered } = scanRunEntries(entries);
+  let touched: string[];
+  const current = gitStatusSourceFiles(ctx.cwd);
+  if (current) {
+    touched = [];
+    for (const path of current) {
+      const before = state.files.get(path);
+      // Added during the run, or written again on top of an already-dirty file.
+      if (before === undefined || contentHash(ctx.cwd, path) !== before) touched.push(path);
+    }
+    // Deleted during the run.
+    for (const path of state.files.keys()) {
+      if (!current.includes(path)) touched.push(path);
+    }
+  } else {
+    touched = touchedSourceFiles(scanRunEntries(entries).calls);
+  }
   if (touched.length === 0) return;
 
-  const rounds = getCodeReviewRounds();
-  const sessionId = ctx.sessionManager.getSessionId();
-  const started = rounds.get(sessionId) ?? 0;
   // A fresh user turn starts a new change cycle with review #1; a fix turn after a
   // delivered review continues the cycle and may start one more re-review.
-  const candidate = reviewDelivered ? started + 1 : 1;
+  const candidate = reviewDelivered ? state.rounds + 1 : 1;
   if (candidate > settings.maxRounds) return;
-  rounds.set(sessionId, candidate);
+  state.rounds = candidate;
+  if (current) state.files = new Map(current.map((path) => [path, contentHash(ctx.cwd, path)]));
+  rounds.set(sessionId, state);
 
   try {
     await runtime.start({
@@ -187,6 +297,7 @@ export async function maybeStartAutoReview(options: {
     });
   } catch (error) {
     console.warn("[pi-web] automatic code review failed to start:", error instanceof Error ? error.message : error);
-    rounds.delete(sessionId);
+    state.rounds -= 1;
+    if (state.rounds < 0) rounds.delete(sessionId);
   }
 }
