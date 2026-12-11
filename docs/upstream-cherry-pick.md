@@ -139,6 +139,16 @@ subject — `git log --all --grep='<subject>'`, or read it off the tag diff.
 | `b8ef31e` fix(tools): keep the sanitized bash off unless named | `5827f6e` | the fork's `bash` extension lacked `defaultActive: false`, so it came back in every session whatever `defaultTools` left out. Only the test's import block conflicted. |
 | `5fd1e67` fix(chat): retry banner / t-s / history window after session switches | `fa7296a` | **partial**: #988, #877, #896 ported; #1031 needs upstream's #1058 `refreshContextUsage` refactor and is dropped. ChatWindow keeps the fork's per-session window memory and adopts the sentinel state beside it. |
 | `8f3a71e` perf(sessions): omit provider signatures from browser payloads | `71f40bc` | signature strip runs *before* the fork's `slimToolResultMessage` projection (upstream's separate block would have skipped it), in both the wire and `entryToUiMessage`; non-assistant `message_start` now carries only its role. `isMessageGroupAnchor` left unimported — its users are later v0.12 commits that are not ported. |
+| `921c92ab` fix: never cut an emoji in half (#2052) | `79b609c0` | new `lib/text-cut.ts` (`sliceText`/`shortenText`), an eslint rule against unit cuts with an ellipsis, every display cut routed through it; `session-search.test.mjs` loads through jiti like the other lib tests. |
+| `75c6616c` fix(markdown): bracket display math in blockquotes (#2059) | `79b609c0` | `splitBlockquote` in `normalizeDisplayMath`; clean apply to the fork's `lib/markdown.ts`. |
+| `f38ade53` fix(markdown): map notation out of Windows path detection (#2009) | `79b609c0` | clean apply; the fork already had `replaceNotPrecededBy`. |
+| `70976fbe` fix(markdown): a reply opening with `---` keeps its text (#2011/#2012) | `79b609c0` | chat messages drop `remark-frontmatter`; file previews split real metadata via the new `splitMarkdownMetadata()` in `lib/frontmatter.ts`. |
+| `88c1b61d` fix(chat): running tool card neutral until its final result (#2064) | `79b609c0` | adapted to the fork's `ToolCallBlock` (no clocks): `pending = result === undefined`, card/divider/status icon go neutral, `data-tool-state` added. |
+| `38d3f6b9` fix(chat): keep the reading position when loading older messages (#2046) | `79b609c0` | both effects become layout effects plus a scroll listener that follows the reader while a page is in flight. |
+| `dcf03bf2` fix(viewport): pinch-zoom pan (#2006) | `79b609c0` | the `html[data-zoomed]` rule lives in `app/native-theme.css` (globals.css must stay byte-identical); the hook sets the attribute; mobile picker measures the visual viewport. |
+| `efa014e8` fix(chat): the truncation notice's Compact button compacts again (#1995) | `79b609c0` | stale-closure fix, one line. |
+| `85b0621e` fix(skills): a skill linked in from any folder is toggleable (#2003) | `79b609c0` | the PATCH takes `cwd`, loads the skills for it (the loader is the allow-list), and reports read-only files as 409 `read_only`; `skillToggleError` localizes it. |
+| `17d7d879` fix(composer): Enter sends on a phone (#1993) | `79b609c0` | `useEnterSendMode` gains `unset` + `effectiveEnterSendMode` (device default: Ctrl/Cmd+Enter on a phone); the composer stops forcing the send shortcut on mobile. |
 
 ## Candidates
 
@@ -152,6 +162,16 @@ These tables were measured against the pre-rewrite history (upstream ≤
 ranked list of what to look for, but the shas, file counts and "drifted" numbers
 cannot be recomputed against `upstream/main`: re-measure a row with
 `git diff HEAD v0.21.0 -- <files>` before relying on it.
+
+**2026-12-12 — the drift ledger is clear and v0.22.1 is ported.**
+`npm run drift` reported seven fork-owned files past the medium threshold that
+`scripts/fork-ownership.json` did not track (AgentsConfig, subagent-settings,
+the subagent settings route, subagent-extension, the login SSE route, api-types,
+subagents) — all fork features living in upstream-shared files; they are
+registered now, so the auto-push policy can block on them again. The release-notes
+fixes of v0.22.1 landed as `79b609c0` (R2.33, rows above); the desktop shell
+moved to 0.9.1 as `8de09f69` (R2.34) — its Rust code is unchanged between the
+shell's v0.8.9 and v0.9.1 tags, so that was a version-bump-only upgrade.
 
 ## Security
 
