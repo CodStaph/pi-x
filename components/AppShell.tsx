@@ -2640,7 +2640,7 @@ export function AppShell() {
                         ])
                       : [];
                     const cacheWarmingInfo = panelCacheWarming ?? sessionStats.cacheWarming;
-                    const cacheWarmingSectionRows = cacheWarmingInfo ? cacheWarmingRows(cacheWarmingInfo, translate, Date.now(), formatCurrencyCost) : [];
+                    const cacheWarmingSectionRows = cacheWarmingInfo ? cacheWarmingRows(cacheWarmingInfo, translate, undefined, formatCurrencyCost) : [];
                     const sessionInfoSection = (
                       <div style={{ minWidth: 0 }}>
                          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 6 }}>{translate("session.infoSection")}</div>

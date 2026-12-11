@@ -50,9 +50,15 @@ Route C kept the useful fixes at zero merge surface.
 Both facts above are now stale, and the route-C surface is far larger:
 
 - **The SDK direction inverted.** Upstream v0.21.0 pins pi **1.8.0** / Next
-  **16.4.6**; this fork now runs pi **1.8.0** (bumped 2026-12-08) / Next **16.3.8**.
-  The SDK gap is closed, so the dependency argument for taking upstream's set is
+  **16.4.6**; this fork now runs pi **1.8.0** (bumped 2026-12-08) / Next
+  **16.3.8**. The SDK gap is closed, so the dependency argument for taking upstream's set is
   now only about Next.
+- **Next is level again (2026-12-12).** Upstream's `5f922fe1` bumped Next to
+  **16.5.1** with no config changes ("Next 16.5 drops no option this config
+  uses"), and this fork took the same bump the same day: next + eslint-config-next
+  16.3.8 → 16.5.1, react/react-dom → ^19.3.1, undici 8.11.0 → 8.12.4 (nine high
+  advisories closed). Only the SDK minor is left (upstream pi 1.9.1, this fork
+  1.8.0).
 - **Every runtime file the plan counted on has been restructured, on both
   sides.** Upstream split the wrapper into `upstream/lib/agent-session-wrapper.ts`
   (2485 lines) + `upstream/lib/agent-events.ts`, leaving an 1110-line
@@ -286,10 +292,13 @@ off the tag diff.
 Neither declined nor ported — these postdate the candidate tables and need a
 decision:
 
-- **Dependency generations.** Upstream is on pi 1.8.0 / Next 16.4.6, this fork on
-  pi 1.8.0 / Next 16.3.8. The SDK was bumped on 2026-12-08 (the split packages
-  `pi-codemode` / `pi-mcp` / `pi-schema` / `pi-telemetry` came with it), so only
-  the Next minor is left to take.
+- **Dependency generations — decided for Next (2026-12-12).** This fork now
+  runs Next **16.5.1** (upstream's version, taken with zero code changes beyond
+  the eslint rule the fork's config was missing and one render-time `Date.now()`
+  call), react ^19.3.1 and undici 8.12.4. The SDK gap is the only one left:
+  upstream is on pi **1.9.1**, this fork on **1.8.0** (bumped 2026-12-08, the
+  split packages `pi-codemode` / `pi-mcp` / `pi-schema` / `pi-telemetry` came
+  with it).
 - **Side sessions** (upstream ADR 0007,
   `upstream/docs/agents/side-sessions.md`).
 - **Web plugins** (upstream ADR 0008, `upstream/lib/web-plugins.ts`,
