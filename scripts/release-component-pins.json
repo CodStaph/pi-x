@@ -1,7 +1,7 @@
 {
   "pi": {
-    "version": "1.8.0",
-    "reason": "Upgrade the bundled SDK to pi 1.8.0; packaged Code mode re-verified with desktop:verify. Adaptations: TypeBox comes from the typebox package (pi-ai stopped re-exporting Type), McpSignInCancelledError moved to the MCP runtime module, SessionManager.open is scoped to the session file folder for fork/clone, and MCP sign-in stores forward withRefreshLock."
+    "version": "1.9.1",
+    "reason": "Upgrade the bundled SDK to pi 1.9.1; packaged Code mode re-verified with desktop:verify. Adaptations: TypeBox comes from the typebox package (pi-ai stopped re-exporting Type), McpSignInCancelledError moved to the MCP runtime module, SessionManager.open is scoped to the session file folder for fork/clone, and MCP sign-in stores forward withRefreshLock. 1.9.0 forced the codemode self-test's stub ExtensionAPI to gain `on`/`getActiveTools` (codemode now registers a before_agent_start handler), CODEMODE_INLINE_BUDGET_DEFAULT to follow SETTINGS_DEFAULTS (0), and the Google AI Ultra sign-in's `info` events to stream as notices with links; 1.9.1 is zero-code."
   },
   "pi-web": {
     "version": "0.21.0",

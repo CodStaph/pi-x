@@ -9,7 +9,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { OAuthPastePanel, oauthPasteKeySubmits } = await jiti.import("./OAuthPastePanel");
+const { OAuthPastePanel, oauthInfoLink, oauthPasteKeySubmits } = await jiti.import("./OAuthPastePanel");
 const modelsSource = await readFile(new URL("./ModelsConfig.tsx", import.meta.url), "utf8");
 
 function render(props) {
@@ -73,4 +73,12 @@ test("Enter submits, never while an input method composes; without plainEnterSub
   assert.equal(oauthPasteKeySubmits(key({ key: "a", metaKey: true }), true), false);
   // The Models subscription box keeps plain Enter.
   assert.doesNotMatch(modelsSource, /plainEnterSubmits/);
+});
+
+test("a sign-in notice's link is an href only when it is http(s)", () => {
+  assert.equal(oauthInfoLink("https://ai.google.dev/gemini-api/terms#unpaid-services"), "https://ai.google.dev/gemini-api/terms#unpaid-services");
+  assert.equal(oauthInfoLink("http://127.0.0.1:8080/help"), "http://127.0.0.1:8080/help");
+  for (const url of ["javascript:alert(1)", "data:text/html,hi", "file:///etc/passwd", "not a url", ""]) {
+    assert.equal(oauthInfoLink(url), undefined, url);
+  }
 });

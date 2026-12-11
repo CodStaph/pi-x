@@ -58,7 +58,8 @@ import {
 import { NonChatModelsDetail } from "./NonChatModelsDetail";
 import { useCostCurrency } from "@/hooks/useCostCurrency";
 import { providerBadgeLabel } from "./enabled-models-helpers";
-import { OAuthPastePanel } from "./OAuthPastePanel";
+import { OAuthPastePanel, oauthInfoLink } from "./OAuthPastePanel";
+import { localizeOAuthText } from "@/lib/oauth-login-text";
 import { ProviderIcon } from "./ProviderIcon";
 import { ProviderUsageSummary } from "./ProviderUsageSummary";
 
@@ -86,13 +87,21 @@ interface ApiKeyProvider {
 type OAuthLoginState =
   | { phase: "idle" }
   | { phase: "connecting" }
-  | { phase: "auth"; url: string; instructions: string | null; token: string }
+  // `message` and `placeholder`: the provider's own paste prompt, when it asks
+  // for the redirect with the token the sign-in link already gave.
+  | { phase: "auth"; url: string; instructions: string | null; token: string; message: string | null; placeholder: string | null }
   | { phase: "device_code"; userCode: string; verificationUri: string; intervalSeconds: number | null; expiresInSeconds: number | null }
   | { phase: "prompt"; message: string; placeholder: string | null; token: string }
   | { phase: "select"; message: string; options: { id: string; label: string }[]; token: string }
   | { phase: "progress"; message: string }
   | { phase: "success" }
   | { phase: "error"; message: string };
+
+/** A provider's notice during sign-in (`info`); it stays up through the later steps, as in pi's login dialog. */
+interface OAuthLoginNote {
+  message: string;
+  links: { url: string; label: string | null }[];
+}
 
 interface ModelEntry {
   id: string;
@@ -1386,20 +1395,23 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
   provider: OAuthProvider; onRefresh: () => void; enabledModels: EnabledModelsController;
 }) {
   const [loginState, setLoginState] = useState<OAuthLoginState>({ phase: "idle" });
+  const [loginNotes, setLoginNotes] = useState<OAuthLoginNote[]>([]);
   const { t } = useI18n();
   const [inputValue, setInputValue] = useState("");
   const eventSourceRef = useRef<EventSource | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // A sign-in link alone has no box: only some sign-ins take a pasted redirect,
+  // and they ask for it with a prompt (`manual_code`), which gives the link's box its words.
+  const pasting = loginState.phase === "prompt" || (loginState.phase === "auth" && loginState.message !== null);
   useEffect(() => {
-    if (loginState.phase === "auth" || loginState.phase === "prompt") {
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  }, [loginState.phase]);
+    if (pasting) setTimeout(() => inputRef.current?.focus(), 50);
+  }, [pasting]);
 
   // Reset state when provider changes
   useEffect(() => {
     setLoginState({ phase: "idle" });
+    setLoginNotes([]);
     setInputValue("");
     eventSourceRef.current?.close();
     eventSourceRef.current = null;
@@ -1412,6 +1424,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
   const handleLogin = useCallback(() => {
     eventSourceRef.current?.close();
     setLoginState({ phase: "connecting" });
+    setLoginNotes([]);
     setInputValue("");
 
     const es = new EventSource(`/api/auth/login/${encodeURIComponent(provider.id)}`);
@@ -1423,9 +1436,10 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
         token?: string; message?: string; placeholder?: string | null;
         userCode?: string; verificationUri?: string; intervalSeconds?: number | null; expiresInSeconds?: number | null;
         options?: { id: string; label: string }[];
+        links?: { url: string; label: string | null }[];
       };
       if (data.type === "auth") {
-        setLoginState({ phase: "auth", url: data.url!, instructions: data.instructions ?? null, token: data.token! });
+        setLoginState({ phase: "auth", url: data.url!, instructions: data.instructions ?? null, token: data.token!, message: null, placeholder: null });
         window.open(data.url!, "_blank", "noopener,noreferrer");
       } else if (data.type === "device_code") {
         setLoginState({
@@ -1437,14 +1451,22 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
         });
         window.open(data.verificationUri!, "_blank", "noopener,noreferrer");
       } else if (data.type === "prompt_request") {
-        setLoginState({ phase: "prompt", message: data.message!, placeholder: data.placeholder ?? null, token: data.token! });
+        const prompt = { message: data.message!, placeholder: data.placeholder ?? null, token: data.token! };
+        // The paste box the sign-in link opened: keep the link, take the provider's words.
+        setLoginState((prev) => prev.phase === "auth" && prev.token === prompt.token
+          ? { ...prev, message: prompt.message, placeholder: prompt.placeholder }
+          : { phase: "prompt", ...prompt });
       } else if (data.type === "select_request") {
         setLoginState({ phase: "select", message: data.message!, options: data.options ?? [], token: data.token! });
+      } else if (data.type === "info") {
+        const note = { message: data.message!, links: data.links ?? [] };
+        setLoginNotes((notes) => [...notes, note]);
       } else if (data.type === "progress") {
         setLoginState({ phase: "progress", message: data.message! });
       } else if (data.type === "success") {
         es.close();
         setLoginState({ phase: "success" });
+        setLoginNotes([]);
         onRefresh();
       } else if (data.type === "error") {
         es.close();
@@ -1452,6 +1474,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
       } else if (data.type === "cancelled") {
         es.close();
         setLoginState({ phase: "idle" });
+        setLoginNotes([]);
       }
     };
     es.onerror = () => {
@@ -1463,6 +1486,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
   const handleLogout = useCallback(async () => {
     await fetch(`/api/auth/logout/${encodeURIComponent(provider.id)}`, { method: "POST" });
     setLoginState({ phase: "idle" });
+    setLoginNotes([]);
     onRefresh();
   }, [provider.id, onRefresh]);
 
@@ -1504,6 +1528,19 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
     }
   }, [provider.id]);
 
+  // pi's sign-ins speak English; the lines Pi Web knows are shown in the user's locale.
+  const piText = (text: string) => localizeOAuthText(text, t);
+
+  const loginPageLink = (url: string) => (
+    <>
+      {t("models.oauthNoBrowser")}{" "}
+      <a href={url} target="_blank" rel="noopener noreferrer">
+        {t("models.oauthOpenLoginPage")}
+      </a>
+      {t("models.oauthOpenLoginPageEnd")}
+    </>
+  );
+
   const isWorking = loginState.phase === "connecting" || loginState.phase === "progress" ||
     loginState.phase === "auth" || loginState.phase === "device_code" ||
     loginState.phase === "prompt" || loginState.phase === "select";
@@ -1524,7 +1561,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
           {isWorking ? (
             <ConfigButton
               size="small"
-              onClick={() => { eventSourceRef.current?.close(); setLoginState({ phase: "idle" }); }}
+              onClick={() => { eventSourceRef.current?.close(); setLoginState({ phase: "idle" }); setLoginNotes([]); }}
             >
               {t("i18n.cancel")}
             </ConfigButton>
@@ -1556,7 +1593,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
         {loginState.phase === "idle" && (
           !provider.loggedIn && (
             <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              Connect your {provider.name} account.
+              {t("models.oauthConnect", { provider: provider.name })}
             </p>
           )
         )}
@@ -1566,37 +1603,54 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
         {loginState.phase === "select" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              {loginState.message}
+              {piText(loginState.message)}
             </p>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {loginState.options.map((option) => (
                 <button
                   key={option.id}
                   onClick={() => submitSelection(loginState.token, option.id)}
-                  style={{ padding: "6px 9px", background: "var(--bg)", border: "var(--hairline) solid var(--border)", borderRadius: 5, color: "var(--text)", cursor: "pointer", fontSize: 12, textAlign: "left" }}
+                  style={{ padding: "6px 9px", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text)", cursor: "pointer", fontSize: 12, textAlign: "left" }}
                 >
-                  {option.label}
+                  {piText(option.label)}
                 </button>
               ))}
             </div>
           </div>
         )}
-        {(loginState.phase === "auth" || loginState.phase === "prompt") && (
+        {loginNotes.length > 0 && loginState.phase !== "idle" && loginState.phase !== "success" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
+            {loginNotes.map((note, index) => (
+              <p key={index} style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
+                {piText(note.message)}
+                {note.links.map((link) => {
+                  const href = oauthInfoLink(link.url);
+                  const text = link.label === null ? link.url : piText(link.label);
+                  return (
+                    <span key={link.url}>
+                      {" "}
+                      {href ? (
+                        <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", wordBreak: "break-all" }}>{text}</a>
+                      ) : text}
+                    </span>
+                  );
+                })}
+              </p>
+            ))}
+          </div>
+        )}
+        {loginState.phase === "auth" && loginState.message === null && (
+          <div className="oauth-paste-panel">
+            <p className="oauth-paste-message">{t("models.oauthWaitBrowser")}</p>
+            <p className="oauth-paste-hint">{loginPageLink(loginState.url)}</p>
+          </div>
+        )}
+        {pasting && (loginState.phase === "auth" || loginState.phase === "prompt") && (
           <OAuthPastePanel
-            message={loginState.phase === "auth"
-              ? "Complete sign-in in the browser, then copy the redirect URL from the address bar and paste it below."
-              : loginState.message}
-            hint={loginState.phase === "auth" ? (
-              <>
-                If the browser window did not open,{" "}
-                <a href={loginState.url} target="_blank" rel="noopener noreferrer">
-                  click here to open the login page
-                </a>
-                .
-              </>
-            ) : undefined}
+            message={piText(loginState.message!)}
+            hint={loginState.phase === "auth" ? loginPageLink(loginState.url) : undefined}
             value={inputValue}
-            placeholder={loginState.phase === "auth" ? "http://localhost:1455/auth/callback?code=…" : (loginState.placeholder ?? "Enter value…")}
+            placeholder={loginState.placeholder ?? t("models.oauthValuePlaceholder")}
             submitLabel={t("i18n.submit")}
             inputRef={inputRef}
             onValueChange={setInputValue}
@@ -1606,7 +1660,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
         {loginState.phase === "device_code" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              Open the verification page and enter this code:
+              {t("models.oauthDeviceCode")}
             </p>
             <div style={{ padding: "8px 10px", background: "var(--bg)", border: "var(--hairline) solid var(--border)", borderRadius: 5, color: "var(--text)", fontSize: 16, fontWeight: 700, fontFamily: "var(--font-mono)", letterSpacing: 0 }}>
               {loginState.userCode}
@@ -1620,7 +1674,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels }: {
           </div>
         )}
         {loginState.phase === "progress" && (
-          <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>{loginState.message}</p>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>{piText(loginState.message)}</p>
         )}
         {loginState.phase === "success" && (
              <p style={{ margin: 0, fontSize: 12, color: "#4ade80" }}>{t("i18n.connectedSuccessfully")}</p>

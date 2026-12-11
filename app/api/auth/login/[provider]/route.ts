@@ -50,16 +50,22 @@ export async function GET(
   const { provider } = await params;
 
   const encoder = new TextEncoder();
+  // An extension's login can report progress from a timer or a server event
+  // after this stream closed (login settled, or the client went away). Enqueue
+  // then throws outside any await of ours: an uncaughtException in the log.
+  let closed = false;
   const send = (controller: ReadableStreamDefaultController, data: unknown) => {
+    if (closed) return;
     try {
       controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
-      return true;
     } catch {
-      return false;
+      closed = true;
     }
   };
   const close = (controller: ReadableStreamDefaultController) => {
-    try { controller.close(); } catch { /* already closed/cancelled */ }
+    if (closed) return;
+    closed = true;
+    try { controller.close(); } catch { /* already closed */ }
   };
 
   // AbortController propagates client disconnect into ModelRuntime.login().
@@ -168,6 +174,14 @@ export async function GET(
                 intervalSeconds: event.intervalSeconds ?? null,
                 expiresInSeconds: event.expiresInSeconds ?? null,
               });
+            } else if (event.type === "info") {
+              // A provider's own notice, which may have to stay readable during
+              // the next step (the Google AI Ultra plan's terms), unlike progress.
+              send(controller, {
+                type: "info",
+                message: event.message,
+                links: (event.links ?? []).map((link) => ({ url: link.url, label: link.label ?? null })),
+              });
             } else {
               send(controller, { type: "progress", message: event.message });
             }
@@ -191,6 +205,7 @@ export async function GET(
       }
     },
     cancel() {
+      closed = true;
       abort.abort();
     },
   });
