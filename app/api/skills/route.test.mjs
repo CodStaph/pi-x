@@ -180,3 +180,22 @@ test("a skill file linked in on its own switches like a linked folder (#2003)", 
   assert.match(await readFile(linkedSkill, "utf8"), /disable-model-invocation: true/);
   assert.match(await readFile(linkedRoot, "utf8"), /disable-model-invocation: true/);
 });
+
+test("a read-only skill file is refused with a reason the panel can show", { skip: process.getuid?.() === 0 }, async () => {
+  const skill = await writeSkill(join(agentDir, "skills"), "read-only");
+  await chmod(skill, 0o444);
+  const before = await readFile(skill, "utf8");
+  try {
+    const single = await patchSkills({ filePath: skill, disableModelInvocation: true });
+    assert.equal(single.status, 409);
+    assert.deepEqual(await single.json(), { error: "Skill file is read-only", code: "read_only" });
+
+    const batch = await patchSkills({ filePaths: [skill], disableModelInvocation: true });
+    assert.deepEqual(await batch.json(), {
+      results: [{ filePath: skill, error: "Skill file is read-only", code: "read_only" }],
+    });
+    assert.equal(await readFile(skill, "utf8"), before);
+  } finally {
+    await chmod(skill, 0o644);
+  }
+});
