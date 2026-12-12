@@ -42,7 +42,7 @@
 | `AC-S03a` | 新建 `scripts/check-ac-coverage.mjs` + npm script `check:ac`，扫描规格层 AC 声明与测试文件中的 AC 引用，差集非零即非零退出 | 基线跑通差集 = 0（L3） |
 | `AC-S03b` | 解析器 fail-closed：遇到无法解析的 AC 声明格式必须报错退出，禁止静默通过 | 注入畸形 AC 声明 → 脚本非零退出（L3） |
 | `AC-S03c` | 负例演示：临时注入一条无测试引用的 AC → 脚本拦截；移除后恢复绿 | 演示记录留痕于 evidence.md（L3 + 评审） |
-| `AC-S04a` | 17 个 docs/agents/*.md 全部含统一结构：状态表（或等价头部状态行）+ `Files:` 行 | 机器扫描 17/17 命中，缺失清单输出（L3） |
+| `AC-S04a` | 全部 docs/agents/*.md（18 个，含本规格）均含统一结构：状态表（或等价头部状态行）+ `Files:` 行 | 机器扫描 18/18 命中，缺失清单输出（L3） |
 | `AC-S04b` | 回填仅增结构行，正文零改写 | diff 统计：删除行仅允许空行/被替换结构行（L2 diff 人工核验） |
 | `AC-S05a` | 度量首份快照归档（`results/R2.44/metrics.md`）：gate 一次通过率、回归收敛轮次、归因分布、A 类拦截数 | 快照文件存在且数字带测量锚点（命令+日期）（L3 核验锚点存在） |
 
@@ -98,3 +98,6 @@ npm run check:ac    # R2.43 起
 | 无 hooks 层的执行真空 | 裁剪留痕（§1.5 表）；CI 层兜底；双人评审时人工核验 trailer |
 
 残余风险（可枚举）：L2 hooks 未挂载导致本地提交构成无机器拦截——处置为裁剪+CI 兜底，失效时补挂载脚本。
+
+**状态**：implemented（活文档，随实现更新）
+**Files**：`AGENTS.md`, `results/TEMPLATE.md`, `scripts/check-ac-coverage.mjs`, `test/merge-guards/sdd-plus-structure.test.mjs`, `results/R2.44/metrics.md`

@@ -128,3 +128,5 @@ changes in the same step.
 | constructor | one optional `startSession`, one test proving it is used |
 | call sites | none changed (`rpc-manager.ts` re-exports) |
 | `npm run drift` / `check:ownership` | recomputed, still green |
+
+**Files**：`lib/session/wrapper.ts`, `lib/session/start.ts`, `lib/rpc-manager.ts`

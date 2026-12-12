@@ -31,3 +31,6 @@
 - A server name pi accepts is kept as written; only an invalid one is sanitized. A derived name avoids `takenNames`; a source-chosen name already taken stays and gets `name-taken` with a `suggestedName`, for the route's typed 409.
 - Command lines that manage a CLI (`pi mcp remove|login …`, `claude|codex|gemini mcp <subcommand>`, `pi install|remove|update …`) are refused with `cli-not-a-server`: imported as a stdio server, the Test after Add would run them on the host. `claude mcp serve` is a server and imports.
 - Notes are `{ code, params }` (`MCP_IMPORT_NOTE_CODES`, 84 codes, severities in `MCP_IMPORT_NOTE_SEVERITY`); a field's `label` and `description` are source data, shown as they are. The browser preview and the server re-parse run the same pure code, so client code rules apply: no regex lookbehind and no `URL.canParse` (old Safari).
+
+**Files**：`lib/mcp-add.ts`, `lib/mcp-import.ts`, `lib/shell-words.ts`, `lib/project-trust.ts`, `components/McpAddServer.tsx`, `components/mcp-add-helpers.ts`
+**状态**：implemented（活文档，随实现更新）
