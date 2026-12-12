@@ -14,6 +14,8 @@
     "lib/context-retrieval/auxiliary-model.ts": "Planned by phase 4 of docs/agents/context-retrieval-security-plan.md; not created yet.",
     "lib/session/client-state.ts": "Planned by stage 3 of docs/architecture-remediation-plan.zh-CN.md; not created yet.",
     "lib/session/client-state.test.mjs": "Planned by stage 3 of docs/architecture-remediation-plan.zh-CN.md; not created yet.",
-    "lib/session-scan.ts": "Deleted by REQ-06 (zero production callers; its own test exercised it). docs/merge-history.md records it as merge history; the remediation plan's §3.6 names it as the deletion target. Both sentences are historical records, not live pointers."
+    "lib/session-scan.ts": "Deleted by REQ-06 (zero production callers; its own test exercised it). docs/merge-history.md records it as merge history; the remediation plan's §3.6 names it as the deletion target. Both sentences are historical records, not live pointers.",
+    "test/merge-guards/sdd-plus-structure.test.mjs": "Created by R2.43 of docs/agents/sdd-plus-adoption.md; this entry is removed in that same task once the file lands.",
+    "scripts/check-ac-coverage.mjs": "Created by R2.43 of docs/agents/sdd-plus-adoption.md; this entry is removed in that same task once the file lands."
   }
 }
