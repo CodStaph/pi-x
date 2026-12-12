@@ -1,3 +1,4 @@
+// AC-02c: streaming seed regression (seedStreamingSnapshot mid-stream reconnect).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
