@@ -87,14 +87,10 @@ test("AC-S04a: every docs/agents note carries a status line and a Files row", ()
   }
 });
 
-test("AC-S05a: the metrics snapshot exists with anchored numbers", (t) => {
-  // Landed by R2.44; the reference exists from R2.43 so the bijection holds
-  // across both tasks. The assertion switches on once the file lands.
+test("AC-S05a: the metrics snapshot exists with anchored numbers", () => {
+  // Landed by R2.44; the reference has existed since R2.43 so the bijection
+  // held across both tasks.
   const metrics = "results/R2.44/metrics.md";
-  if (!existsSync(metrics)) {
-    t.skip(`${metrics} lands in R2.44`);
-    return;
-  }
   const source = read(metrics);
   assert.ok(/gate 一次通过率/.test(source), "gate first-pass rate present");
   assert.ok(/回归收敛轮次/.test(source), "convergence rounds present");
