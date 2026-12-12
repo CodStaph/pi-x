@@ -1,0 +1,17 @@
+diff --git a/node_modules/next/dist/build/collect-build-traces.js b/node_modules/next/dist/build/collect-build-traces.js
+index 974708bf1..fbd826320 100644
+--- a/C:/Users/ADMINI~1/AppData/Local/Temp/cbt-backup.js
++++ b/node_modules/next/dist/build/collect-build-traces.js
+@@ -252,10 +252,10 @@ async function collectBuildTraces({ dir, config, distDir, edgeRuntimeRoutes, sta
+             // affected, since routes can call `imageOptimizerTransform()` directly.
+             // The package path itself is also ignored, or the pnpm symlink to it
+             // would be copied and left dangling.
+-            ...config.experimental.imgOptSafeMode.nextImage ? [] : [
++            ...(config.experimental?.imgOptSafeMode?.nextImage ? [] : [
+                 '**/node_modules/@next/safe-image-optimization*',
+                 '**/node_modules/@next/safe-image-optimization*/**/*'
+-            ]
++            ])
+         ].filter(_nonnullable.nonNullable);
+         const serverIgnoreFn = makeIgnoreFn(root, serverIgnores);
+         const minimalServerIgnores = [
