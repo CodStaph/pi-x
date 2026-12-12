@@ -8,6 +8,15 @@ import type { ProviderCredentialType, ProviderListingInput } from "@/lib/provide
 export async function collectProviderListingInputs(
   modelRuntime: ModelRuntime,
 ): Promise<ProviderListingInput[]> {
+  // Since SDK 1.6.1 getProviderAuthStatus() reports a stored credential as
+  // configured only once the availability snapshot has resolved it.
+  // createModelRuntimeWithExtensions() builds the runtime with
+  // refreshOnCreate: false, so nothing else runs that pass: without this,
+  // every stored key reads as not configured and a just-saved API key looks
+  // unsaved when Settings reopens. The pass is offline (checkAuth resolves
+  // credentials locally), so it cannot reach the network.
+  await modelRuntime.getAvailable();
+
   const models = modelRuntime.getModels();
 
   const credentialTypes = new Map<string, ProviderCredentialType>();
