@@ -160,3 +160,6 @@ session, none suppressed by another's completion (`test/state-guards/web-push-de
 - Bash has no start/end SDK event; `bash-started` / `bash-finished` come from the
   RPC command boundary (`case "bash"`), which is also where
   `notifyRunningChange()` is called for it.
+
+**Files**：`lib/session/state.ts`, `lib/pi/capabilities.ts`, `lib/rpc-manager.ts`, `hooks/useAgentSession.ts`, `lib/web-push.ts`
+**状态**：implemented（活文档，随实现更新）

@@ -549,3 +549,42 @@ Location: `~/.pi/agent/sessions/<encoded-cwd>/<timestamp>_<uuid>.jsonl`
 --accent --user-bg --tool-bg
 --font-mono
 ```
+
+## Development workflow (SDD-Plus)
+
+This repository runs on the SDD-Plus workflow (`SDD-Plus开发规范.md` v1.5, repo
+root). Four rules bind every coding-agent session; violating one blocks the task:
+
+1. **Spec first for non-trivial work.** A non-trivial change starts as a spec —
+   a topic note in `docs/agents/<topic>.md` (clauses + AC + oracle) or a task row
+   in an existing plan doc — and the user confirms it before tasks are split.
+   Trivial changes (single action, no cross-module contract, no frozen file, no
+   new diagnostic code) take the lightweight path: plan row + evidence only.
+2. **One task id per session.** Claim an `R2.x` id at session start; commits
+   follow the track format `R2.x <type>(<scope>): <description>` with a
+   `Task-Id:` trailer (the `docs` track carries `Spec-Id:` instead).
+3. **Report, don't fill gaps.** When the spec does not cover a scenario the work
+   needs, stop and report it; never implement past the spec's silence. The human
+   decides whether the spec extends.
+4. **Attribute every defect.** Fixes classify as A (implementation), B (spec
+   wrong), C (spec missing). B and C fix the spec first; an escaped defect must
+   ship with a reproducing regression test.
+
+Evidence for every task lands in `results/<task>/evidence.md` (template:
+`results/TEMPLATE.md`), carrying `Task-Id`, `Spec-Ref` and the three attribution
+fields. AC coverage is machine-checked by `npm run check:ac`.
+
+### Acceptance commands
+
+Run before every task commit; record the results in the evidence file:
+
+```
+npm test                  # full regression
+npx tsc --noEmit          # typecheck
+npm run lint              # eslint + branding
+npm run check:docs        # doc links
+npm run check:ownership   # merge sentinels
+npm run drift             # fork drift
+npm run drift:sdk         # SDK boundary
+npm run check:ac          # AC ↔ test coverage
+```

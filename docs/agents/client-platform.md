@@ -11,3 +11,6 @@
 ## Completion sound
 - `hooks/useAudio.ts` stores the toggle in `localStorage` as `pi-sound-enabled` and reuses one `AudioContext`.
 - Autoplay policy requires unlocking sound from a user gesture: `ChatInput` calls the unlock hook from interactive controls, and `ChatWindow` plays the tone from `onAgentEnd`.
+
+**Files**：`hooks/useViewportHeight.ts`, `hooks/useAudio.ts`, `app/native-theme.css`
+**状态**：implemented（活文档，随实现更新）

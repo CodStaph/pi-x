@@ -267,3 +267,6 @@ shadow 接入。
 主题文档。阶段 0/1 的边界已由测试固定：新的检索代码必须通过
 `readRetrievalFile()` 入口读取，不得自行 `fs.readFile` 绕过策略；未通过安全测试前
 不要启用自动上下文注入。
+
+**状态**：plan（路线图，正文不冻结）
+**Files**：`lib/project-file-index.ts`, `lib/context-retrieval`, `scripts/retrieval-eval.mjs`, `lib/file-fuzzy.ts`

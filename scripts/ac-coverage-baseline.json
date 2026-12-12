@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "note": "ACs declared by docs/architecture-remediation-plan.zh-CN.md that no test references yet, registered as the one-time存量 baseline at R2.43 of docs/agents/sdd-plus-adoption.md (§8.4: baseline is registered once and only shrinks — every entry that later gains a test reference must be removed here). New ACs from any spec doc are NOT exempt: declare + reference or block.",
+  "acs": [
+    "AC-01a",
+    "AC-01b",
+    "AC-01c",
+    "AC-01d",
+    "AC-02a",
+    "AC-02b",
+    "AC-02c",
+    "AC-03a",
+    "AC-03b",
+    "AC-04a",
+    "AC-04b",
+    "AC-06a",
+    "AC-06b",
+    "AC-07b",
+    "AC-08a",
+    "AC-09a",
+    "AC-09b",
+    "AC-10b",
+    "AC-10c"
+  ]
+}

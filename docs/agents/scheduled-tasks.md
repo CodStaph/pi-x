@@ -74,3 +74,6 @@ Design record: [ADR 0007](../adr/0007-scheduled-tasks.md). Full spec and impleme
 - `next dev` appends an agent-rules block to the repository's `AGENTS.md`; do not commit it.
 - To try the whole thing without touching real data or a real model, point `PI_CODING_AGENT_DIR`
   at a scratch directory whose `models.json` names a local OpenAI-compatible endpoint.
+
+**Files**：`lib/scheduled-tasks`, `app/api/scheduled-tasks`, `instrumentation-node.ts`, `hooks/useScheduledTasks.ts`, `hooks/useScheduledRunNotifications.ts`, `components/scheduled`, `components/SessionSidebar.tsx`, `components/AppShell.tsx`
+**状态**：implemented（活文档，随实现更新）

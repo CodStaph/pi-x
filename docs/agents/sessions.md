@@ -111,3 +111,6 @@ browser sidebar rows
 
 - Files another process (the pi CLI) writes are invisible to this process's caches: the reader cache is generation-keyed to this process's mutations only. The membership check (`checkSessionMembership`, 5 s cadence) is what bumps the revision for foreign writes — that is the cross-window signal, and it is why `/api/sessions` gains a row written by another server within one poll without any push.
 - The deleted scanner (an earlier incremental reader with its own per-file mtime+size cache, removed with REQ-06 after proving it had zero production callers — its own test exercised it, nothing read its output) had the same role; the reader layer above absorbed it. Removing it changed no behavior.
+
+**Files**：`lib/rpc-manager.ts`, `lib/session-reader.ts`, `lib/normalize.ts`, `hooks/useAgentSession.ts`, `app/api/agent`, `app/api/sessions`, `components/BranchNavigator.tsx`, `components/MessageView.tsx`, `lib/project-tree.ts`, `lib/stream-token-rate.ts`, `lib/message-signatures.ts`
+**状态**：implemented（活文档，随实现更新）

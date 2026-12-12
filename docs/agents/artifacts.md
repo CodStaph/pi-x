@@ -25,3 +25,6 @@
 ## Fix flow and prompt
 - The error bar's "Ask to fix" sends a localized request (`preview.fixPromptArtifact` / `preview.fixPromptHtml`, errors fenced by `formatPreviewErrors`) through ChatWindow's `handleSend`, which already merges the text into the composer while a run is busy. While an earlier message is being edited it goes to the composer instead, because sending would replace that branch. It is offered only for the session that registered the handler (`requestArtifactFix`).
 - `lib/artifact-guide-extension.ts` adds an `<artifacts>` section to `systemPromptOptions.sections` on `before_agent_start` for normal sessions (not chat-only or subagents, whose prompts are exact). The switch in Settings › General › Chat is stored in `~/.pi/agent/pi-web/settings.json` (`artifactsPrompt`, default on, unreadable file = on), not pi's settings.json, which other hosts read; it is re-read on every run. Rendering does not depend on it.
+
+**Files**：`lib/artifacts.ts`, `lib/artifact-store.ts`, `lib/html-preview.ts`, `lib/preview-runtime.ts`, `lib/artifact-settings.ts`, `lib/artifact-guide-extension.ts`, `hooks/useArtifactPublisher.ts`, `hooks/useHtmlPreviewFrame.ts`, `scripts/build-preview-runtime.mjs`, `components/ArtifactCard.tsx`, `components/ArtifactPanel.tsx`, `components/HtmlPreviewBlock.tsx`, `app/api/artifacts`
+**状态**：implemented（活文档，随实现更新）
