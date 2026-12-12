@@ -1,3 +1,4 @@
+// AC-10a: commit-msg hook blocks non-compliant commits.
 // REQ-10: the commit-msg validation rules — track formats and trailers of
 // docs/architecture-remediation-plan.zh-CN.md §5. The hook entry script is
 // the thin wrapper; the rules live here and are tested.
